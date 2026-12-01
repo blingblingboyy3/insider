@@ -360,3 +360,22 @@ def looks_like_fund(name):
 def window(days):
     today = datetime.now(timezone.utc).date()
     return today - timedelta(days=days), today
+
+
+def ticker_ciks():
+    """{TICKER: cik} for every listed company, from the SEC's own ticker file."""
+    data = json.loads(get("https://www.sec.gov/files/company_tickers.json").decode())
+    return {v["ticker"].upper(): str(v["cik_str"]) for v in data.values()}
+
+
+def company_form4s(cik, since):
+    """Form 4s filed about a company since `since` (ISO date), from the company's SEC record: [{adsh, filed, cik}]."""
+    data = json.loads(get(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json").decode())
+    rec = data.get("filings", {}).get("recent", {})
+    out = []
+    for form, adsh, d in zip(rec.get("form", []), rec.get("accessionNumber", []), rec.get("filingDate", [])):
+        if d < since:
+            break
+        if form in ("4", "4/A"):
+            out.append({"adsh": adsh, "filed": d, "cik": str(cik), "file": ""})
+    return out

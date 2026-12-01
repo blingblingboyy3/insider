@@ -56,6 +56,13 @@ def clean_dates(rows):
     return rows
 
 
+def have_f_adsh(flows, _cache={}):
+    key = id(flows), len(flows)
+    if _cache.get("k") != key:
+        _cache["k"], _cache["v"] = key, {f["adsh"] for f in flows}
+    return _cache["v"]
+
+
 def watchlist():
     """Tickers whose every insider transaction is kept (sells, gifts, grants, plan trades), not just buys.
     Edit docs/data/watchlist.json, or open a GitHub issue labelled `watch` whose body lists tickers."""
@@ -173,6 +180,29 @@ def main():
             flows.append(c)
             have_f.add(tkey(e))
     fcut = (today - timedelta(days=KEEP_FLOWS_DAYS)).isoformat()
+    # once a day: pull each watchlist company's own Form 4 record, so its 90-day history is complete even for days
+    # this scanner missed or before it started watching
+    if not args.fixtures and (not runs or runs[-1].get("watch_sync") != today.isoformat()):
+        try:
+            tmap = edgar.ticker_ciks()
+            for t in watch:
+                cik = tmap.get(t)
+                if not cik:
+                    continue
+                for f in edgar.company_form4s(cik, fcut):
+                    if f["adsh"] in have_f_adsh(flows):
+                        continue
+                    try:
+                        recs = edgar.parse_form4(edgar.filing_xml(f), adsh=f["adsh"], filed=f["filed"])
+                    except Exception:  # noqa: BLE001
+                        continue
+                    for e in recs:
+                        if tkey(e) not in have_f:
+                            c = compact(e); c["label"] = edgar.describe(e); c["watch"] = True
+                            flows.append(c); have_f.add(tkey(e))
+            log["watch_sync"] = today.isoformat()
+        except Exception as e:  # noqa: BLE001
+            print("watchlist sync failed:", e)
     flows = [f for f in flows if f["trade_date"] >= fcut and (f.get("watch") or f["value"] >= BIG_SALE)]
     for f in flows:
         f["watch"] = (f["company"].get("ticker") or "").upper() in watch
@@ -378,6 +408,8 @@ def main():
     save("events.json", events)
     save("flows.json", sorted(flows, key=lambda f: (f["trade_date"], f["filed"]), reverse=True))
     save("people.json", {k: v for k, v in people.items() if v.get("as_of", "") >= (today - timedelta(days=60)).isoformat()})
+    if "watch_sync" not in log and runs and runs[-1].get("watch_sync"):
+        log["watch_sync"] = runs[-1]["watch_sync"]
     log["seconds"] = round(time.time() - t0, 1)
     runs = (runs + [log])[-300:]
     save("runs.json", runs)

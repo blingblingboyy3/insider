@@ -139,6 +139,7 @@ td.note{font-size:11.5px;color:var(--ink3);padding-top:0;line-height:1.4}
   <button data-tab="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 12l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</button>
   <button data-tab="insiders"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>Insiders</button>
   <button data-tab="stakes"><svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V10l7-6 7 6v11"/><path d="M9 21v-6h6v6"/></svg>Big Money</button>
+  <button data-tab="watch"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Watch</button>
   <button data-tab="browse"><svg viewBox="0 0 24 24"><path d="M4 19V5"/><path d="M8 19v-7"/><path d="M12 19V9"/><path d="M16 19v-4"/><path d="M20 19V7"/></svg>Companies</button>
   <button data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Settings</button>
 </nav>
@@ -168,6 +169,8 @@ const GLOSSARY = {
   "purpose": ["Stated purpose", "Item 4 of a 13D: the filer's own words on why they bought. 'Investment purposes' is boilerplate; mentions of the board, strategic alternatives or a sale are the tell."],
   "labels": ["Strong · Notable · Weak", "Strong (65+) is the pattern with the best track record and the only one that pushes to your phone. Notable (40–64) has some of the ingredients. Weak is logged for context only."],
   "since": ["Since alert", "How the stock has done from the close on the alert day, next to the S&P 500 over the same days. Judge it after dozens of alerts; single names are noise."],
+  "plan": ["Plan sale vs. discretionary", "A plan sale runs under a 10b5-1 schedule set up months earlier, so it says almost nothing about today's news. A discretionary sale was decided now — still usually taxes, diversification or a house, which is why Insider never alerts on sales, but a large one at a company in the news is worth knowing about."],
+  "watch": ["Watchlist", "Companies whose every insider transaction is kept — buys, sales, gifts, grants, tax withholding — so a big name in the news is never silent here just because nobody bought. Alerts still come only from buys and 13D stakes."],
   "score": ["Score", "0–100, built from the parts shown in the bars. It ranks signals against each other; it is not a probability."],
 };
 function q(term){ return `<button class="q" onclick="event.stopPropagation();gloss('${term}')">?</button>`; }
@@ -175,7 +178,8 @@ function gloss(term){ const g=GLOSSARY[term]; if(!g) return; sheet(`<h3>${esc(g[
 function sheet(html){ const s=document.createElement("div"); s.className="sheet"; s.innerHTML=`<div class="box">${html}</div>`; s.onclick=e=>{ if(e.target===s) s.remove(); }; document.body.appendChild(s); return s; }
 async function j(name){ try{ const r=await fetch(name+"?t="+Math.floor(Date.now()/60000),{cache:"no-store"}); if(!r.ok) throw 0; return await r.json(); }catch(e){ return null; } }
 async function load(){
-  const [s,a,c,b,r,cfg,st] = await Promise.all([j("data/summary.json"),j("data/alerts.json"),j("data/companies.json"),j("data/buys.json"),j("data/runs.json"),j("config.json"),j("data/stakes.json")]);
+  const [s,a,c,b,r,cfg,st,fl] = await Promise.all([j("data/summary.json"),j("data/alerts.json"),j("data/companies.json"),j("data/buys.json"),j("data/runs.json"),j("config.json"),j("data/stakes.json"),j("data/flows.json")]);
+  D.flows=fl||[];
   D.summary=s; D.alerts=(a||[]).slice().reverse(); D.companies=c||{}; D.buys=(b||[]).slice().sort((x,y)=>y.trade_date.localeCompare(x.trade_date)); D.runs=r||[]; D.config=cfg||{}; D.stakes=(st||[]).slice().reverse();
   $("#upd").textContent = s ? "scan " + fmt.ago(s.updated) : "";
   render();
@@ -239,6 +243,38 @@ function stakes(){
     <div class="seg"><button class="${mode==="signals"?"on":""}" onclick="D._smode='signals';render()">Signals</button><button class="${mode==="all"?"on":""}" onclick="D._smode='all';render()">All 13D filings</button></div>
     ${mode==="signals"?(list.length?list.map(card).join(""):`<div class="empty">No 13D signals yet. The feed fills from the next scan on; activist stakes arrive a few times a week.</div>`)
     : (all.length?all.map(x=>`<div class="buy"><div><span class="tk">${esc(x.company?.ticker||x.company?.name||x.issuer)}</span> <span class="who">${esc((x.filers||[])[0]?.name||"")}${x.amendment?" · amendment":" · new"}</span></div><div class="amt">${x.percent?x.percent.toFixed(1)+"%":"—"}</div><div class="who">${esc(x.company?.name||"")}${x.score?.label?` · <span class="pill ${x.score.label}" style="padding:1px 6px">${x.score.label}</span>`:""}</div><div class="d">${fmt.date(x.filed)}</div></div>`).join(""):`<div class="empty">No 13D filings read yet.</div>`)}`;
+}
+function flowKind(f){ if(f.code==="P"&&f.ad==="A") return "buy"; if(f.code==="S"&&f.ad==="D") return f.plan_10b5_1?"plan":"sale"; if(f.code==="G") return "gift"; if(f.code==="F") return "tax"; if(f.derivative||["A","M","X","C"].includes(f.code)) return "comp"; return "other"; }
+const KIND_TXT={buy:"Open-market buy",plan:"Plan sale (10b5-1)",sale:"Discretionary sale",gift:"Gift",tax:"Shares withheld for tax",comp:"Grant / option exercise",other:"Other"};
+const KIND_COL={buy:"var(--up)",sale:"var(--down,#ff6b6b)",plan:"var(--ink2)",gift:"var(--ink3)",tax:"var(--ink3)",comp:"var(--ink3)",other:"var(--ink3)"};
+function flowRow(f){ const k=flowKind(f); return `<div class="buy"><div><span class="tk">${esc(f.company.ticker||f.company.name)}</span> <span class="who">${esc(f.owner.name)} · ${esc(f.owner.title||roleOf(f.owner))}${f.direct===false?" · indirect":""}</span></div><div class="amt" style="color:${KIND_COL[k]}">${f.value?fmt.money(f.value):fmt.int(f.shares)+" sh"}</div><div class="who"><b style="color:${KIND_COL[k]}">${KIND_TXT[k]}</b>${f.price?` · ${fmt.int(f.shares)} sh @ ${fmt.px(f.price)}`:""}</div><div class="d">${fmt.date(f.trade_date)}</div></div>`; }
+function watchVerdict(rows){
+  const sum=k=>rows.filter(f=>flowKind(f)===k).reduce((t,f)=>t+(f.value||0),0), n=k=>rows.filter(f=>flowKind(f)===k).length;
+  const parts=[];
+  if(n("buy")) parts.push(`<b style="color:var(--up)">${n("buy")} open-market buy${n("buy")>1?"s":""} (${fmt.money(sum("buy"))})</b>`); else parts.push("No insider bought on the open market.");
+  if(n("sale")) parts.push(`<b>${n("sale")} discretionary sale${n("sale")>1?"s":""} (${fmt.money(sum("sale"))})</b>`);
+  if(n("plan")) parts.push(`${n("plan")} pre-scheduled plan sale${n("plan")>1?"s":""} (${fmt.money(sum("plan"))})`);
+  const minor=["gift","tax","comp","other"].map(k=>n(k)?`${n(k)} ${({gift:"gift",tax:"tax withholding",comp:"grant/exercise",other:"other"})[k]}${n(k)>1?"s":""}`:"").filter(Boolean);
+  if(minor.length) parts.push(minor.join(", ")+" (routine, not a view on the stock)");
+  return parts.join(" ");
+}
+function watch(){
+  const mode=D._wmode||"list"; const wl=(D.summary&&D.summary.watchlist)||[];
+  const repo=(D.config&&D.config.repo)||"";
+  const edit=repo?`<a class="hint" style="color:var(--ink2)" href="https://github.com/${repo}/issues/new?labels=watch&title=Watchlist&body=${encodeURIComponent("Add these tickers (space-separated): ")}" target="_blank">+ add tickers</a>`:"";
+  const big=D.flows.filter(f=>flowKind(f)==="sale"||flowKind(f)==="plan").filter(f=>f.value>=1e6).slice(0,150);
+  let body;
+  if(mode==="list"){
+    const byT=t=>D.flows.filter(f=>(f.company.ticker||"").toUpperCase()===t);
+    body = wl.slice().sort((a,b)=>byT(b).length-byT(a).length||a.localeCompare(b)).map(t=>{ const rows=byT(t); const open=D._wopen===t;
+      return `<div class="card tap" onclick="D._wopen=D._wopen==='${t}'?null:'${t}';render()" style="padding:12px 14px"><div class="row"><span class="tk">${esc(t)}</span><span class="nm" style="flex:1">${esc(rows[0]?.company.name||"")}</span><span class="hint">${rows.length} filing${rows.length===1?"":"s"} · 90d</span></div>
+        <div style="font-size:13px;color:var(--ink2);line-height:1.5;margin-top:6px">${rows.length?watchVerdict(rows):"No insider filings in the last 90 days."}${rows.length?`<div class="hint" style="margin-top:6px">${open?"tap to close":"tap for each filing"}</div>`:""}</div>${open&&rows.length?`<div style="margin-top:10px">${rows.slice(0,40).map(flowRow).join("")}</div>`:""}</div>`; }).join("") || `<div class="empty">Watchlist is empty.</div>`;
+  } else {
+    body = big.length?big.map(flowRow).join(""):`<div class="empty">No $1M+ open-market sales read yet. They fill in from the next scan.</div>`;
+  }
+  return `<div class="what"><b>Watch</b> — what insiders did at the companies you follow ${q("watch")}, and every open-market sale of $1M or more anywhere. Sales are shown, not alerted on: most are taxes or diversification, and pre-scheduled plan sales ${q("plan")} say almost nothing about today's news.</div>
+    <div class="seg"><button class="${mode==="list"?"on":""}" onclick="D._wmode='list';render()">Watchlist</button><button class="${mode==="big"?"on":""}" onclick="D._wmode='big';render()">Big sales</button></div>
+    ${mode==="list"?`<div class="row" style="margin:0 0 10px"><span class="hint">${wl.join(" · ")}</span><span style="flex:1"></span>${edit}</div>`:""}${body}`;
 }
 function browse(){
   const qq=(D._q||"").toLowerCase(); const rows=Object.values(D.companies).filter(c=>!qq||(c.ticker||"").toLowerCase().includes(qq)||(c.name||"").toLowerCase().includes(qq)).sort((a,b)=>b.score.score-a.score.score||b.updated.localeCompare(a.updated));
@@ -347,7 +383,7 @@ function render(){
   document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
   let html;
   if(detail){ html = detail.kind==="alert" ? detailView(D.alerts.find(a=>a.id===detail.id)||{}) : detailView(D.companies[detail.id]||{}, true); }
-  else html = {home,insiders,stakes,browse,settings}[tab]();
+  else html = {home,insiders,stakes,watch,browse,settings}[tab]();
   $("#main").innerHTML = html; window.scrollTo(0,0); bind();
 }
 function bind(){
