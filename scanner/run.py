@@ -29,7 +29,11 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("INSIDER_DATA") or (ROOT / "docs" / "data"))
 KEEP_BUYS_DAYS = 120
 KEEP_ALERTS_DAYS = 400
-MAX_FILINGS_PER_RUN = 400
+MAX_FILINGS_PER_RUN = 6000
+TIME_BUDGET = 19 * 60          # seconds spent reading filings per run; the rest is left for scoring and saving (job limit 28 min)
+KEEP_FLOWS_DAYS = 90
+BIG_SALE = 1_000_000           # open-market sales at least this size are kept for every company
+DEFAULT_WATCH = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "AMD", "NFLX", "PLTR", "JPM"]
 MAX_PUSHES_PER_RUN = 5
 REALERT_GAP_DAYS = 30
 
@@ -40,6 +44,33 @@ def load(name, default):
         return json.loads(p.read_text())
     except (OSError, ValueError):
         return default
+
+
+def clean_dates(rows):
+    """Older runs stored some dates with a timezone suffix ('2026-11-25-05:00'); keep only the calendar date."""
+    for r in rows:
+        for k in ("trade_date", "filed", "expires", "exercisable", "date"):
+            v = r.get(k)
+            if isinstance(v, str) and len(v) > 10 and v[4] == "-" and v[7] == "-":
+                r[k] = v[:10]
+    return rows
+
+
+def watchlist():
+    """Tickers whose every insider transaction is kept (sells, gifts, grants, plan trades), not just buys.
+    Edit docs/data/watchlist.json, or open a GitHub issue labelled `watch` whose body lists tickers."""
+    w = load("watchlist.json", None)
+    if not isinstance(w, list) or not w:
+        w = list(DEFAULT_WATCH)
+        save("watchlist.json", w)
+    repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
+    if repo and token:
+        try:
+            for issue in notify._gh(f"/repos/{repo}/issues?labels=watch&state=open&per_page=50", token):
+                w += re.findall(r"\b[A-Z]{1,5}(?:\.[A-Z])?\b", (issue.get("body") or "") + " " + (issue.get("title") or ""))
+        except Exception as e:  # noqa: BLE001
+            print("could not read watch issues:", e)
+    return sorted({t.upper() for t in w if t.upper() not in ("WATCH", "ADD", "THE", "AND")})
 
 
 def save(name, obj):
@@ -75,11 +106,14 @@ def main():
     t0 = time.time()
     today = datetime.now(timezone.utc).date()
     seen = set(load("seen.json", []))
-    buys = load("buys.json", [])
-    alerts = load("alerts.json", [])
+    buys = clean_dates(load("buys.json", []))
+    alerts = clean_dates(load("alerts.json", []))
     runs = load("runs.json", [])
     last_run = runs[-1]["at"][:10] if runs else None
     since = today - timedelta(days=args.days or (max(3, (today - date.fromisoformat(last_run)).days + 2) if last_run else 14))
+    resume = next((r.get("resume_from") for r in reversed(runs[-5:]) if r.get("resume_from")), None) if runs and runs[-1].get("resume_from") else None
+    if resume and not args.days:
+        since = min(since, date.fromisoformat(resume))   # the last run ran out of time: pick up where it stopped
     log = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "since": since.isoformat(), "filings": 0, "new": 0, "buys": 0, "alerts": [], "errors": 0}
 
     # 1. new filings ------------------------------------------------------------------------------
@@ -92,14 +126,15 @@ def main():
             log["filings"] += 1
             log["new"] += 1
     else:
-        try:
-            filings = edgar.recent_filings(since, today)
-        except Exception as e:  # noqa: BLE001
-            print("full-text search failed, falling back to the latest-filings feed:", e)
-            filings = edgar.current_filings()
+        filings = edgar.all_filings(since, today)
         log["filings"] = len(filings)
-        todo = [f for f in filings if f["adsh"] not in seen][:MAX_FILINGS_PER_RUN]
+        todo = sorted([f for f in filings if f["adsh"] not in seen], key=lambda f: f["filed"])[:MAX_FILINGS_PER_RUN]   # oldest first: a backlog drains in order
+        log["backlog"] = len(todo)
         for f in todo:
+            if time.time() - t0 > TIME_BUDGET:
+                print(f"time budget reached: {len(todo) - log['new'] - log['errors']} filings left for the next run")
+                log["resume_from"] = f["filed"][:10]
+                break
             try:
                 recs = edgar.parse_form4(edgar.filing_xml(f), adsh=f["adsh"], filed=f["filed"])
             except Exception as e:  # noqa: BLE001
@@ -122,7 +157,25 @@ def main():
     cutoff = (today - timedelta(days=KEEP_BUYS_DAYS)).isoformat()
     buys = [b for b in buys if b["trade_date"] >= cutoff]
     # context events: only for companies that have a buy on file (keeps the file small), 120 days
-    events = load("events.json", [])
+    events = clean_dates(load("events.json", []))
+    # flows: every big open-market sale anywhere, and every transaction at a watchlist company — so a company in the
+    # news is never silent here just because nobody bought
+    watch = watchlist()
+    flows = clean_dates(load("flows.json", []))
+    have_f = {tkey(e) for e in flows}
+    for e in new_events + new_buys:
+        tick = (e["company"].get("ticker") or "").upper()
+        keep = tick in watch or (edgar.is_open_market_sale(e) and e["value"] >= BIG_SALE)
+        if keep and tkey(e) not in have_f:
+            c = compact(e)
+            c["label"] = edgar.describe(e)
+            c["watch"] = tick in watch
+            flows.append(c)
+            have_f.add(tkey(e))
+    fcut = (today - timedelta(days=KEEP_FLOWS_DAYS)).isoformat()
+    flows = [f for f in flows if f["trade_date"] >= fcut and (f.get("watch") or f["value"] >= BIG_SALE)]
+    for f in flows:
+        f["watch"] = (f["company"].get("ticker") or "").upper() in watch
     buy_cos = {b["company"]["cik"] for b in buys}
     have_e = {tkey(e) for e in events}
     for e in new_events:
@@ -323,18 +376,26 @@ def main():
     save("alerts.json", alerts)
     save("companies.json", companies)
     save("events.json", events)
+    save("flows.json", sorted(flows, key=lambda f: (f["trade_date"], f["filed"]), reverse=True))
     save("people.json", {k: v for k, v in people.items() if v.get("as_of", "") >= (today - timedelta(days=60)).isoformat()})
     log["seconds"] = round(time.time() - t0, 1)
     runs = (runs + [log])[-300:]
     save("runs.json", runs)
     # a small summary the page reads first
+    def age(d):
+        try:
+            return (today - date.fromisoformat(str(d)[:10])).days
+        except ValueError:
+            return 10 ** 6
     strong = [a for a in alerts if a["label"] == "Strong"]
     perf = [a["perf"] for a in alerts if a.get("perf", {}).get("ret") is not None and a["perf"]["days"] >= 30]
     save("summary.json", {
-        "updated": log["at"], "alerts_30d": sum(1 for a in alerts if (today - date.fromisoformat(a["date"])).days <= 30),
-        "strong_30d": sum(1 for a in strong if (today - date.fromisoformat(a["date"])).days <= 30),
-        "buys_30d": sum(1 for b in buys if (today - date.fromisoformat(b["trade_date"])).days <= 30),
-        "stakes_30d": sum(1 for a in alerts if a.get("kind") == "13d" and (today - date.fromisoformat(a["date"])).days <= 30),
+        "updated": log["at"], "alerts_30d": sum(1 for a in alerts if age(a["date"]) <= 30),
+        "strong_30d": sum(1 for a in strong if age(a["date"]) <= 30),
+        "buys_30d": sum(1 for b in buys if age(b["trade_date"]) <= 30),
+        "stakes_30d": sum(1 for a in alerts if a.get("kind") == "13d" and age(a["date"]) <= 30),
+        "big_sales_30d": sum(1 for f in flows if edgar.is_open_market_sale(f) and f["value"] >= BIG_SALE and age(f["trade_date"]) <= 30),
+        "watchlist": watch,
         "companies_tracked": len(companies), "avg_ret": (sum(p["ret"] for p in perf) / len(perf)) if perf else None,
         "avg_vs_spy": (sum(p["ret"] - (p["spy"] or 0) for p in perf) / len(perf)) if perf else None, "n_perf": len(perf),
         "hit_rate": (sum(1 for p in perf if p["ret"] > (p["spy"] or 0)) / len(perf)) if perf else None,

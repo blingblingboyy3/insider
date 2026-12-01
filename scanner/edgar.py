@@ -93,6 +93,60 @@ def recent_filings(since, until=None, max_pages=20):
     return out
 
 
+DAILY = "https://www.sec.gov/Archives/edgar/daily-index/{y}/QTR{q}/form.{ymd}.idx"
+
+
+def daily_filings(day):
+    """Every Form 4 / 4/A filed on `day` (a date), from the SEC's daily form index. Complete, unlike full-text search,
+    which stops at 2,000 results. Published the evening after the day; raises if it isn't out yet."""
+    url = DAILY.format(y=day.year, q=(day.month - 1) // 3 + 1, ymd=day.strftime("%Y%m%d"))
+    txt = get(url).decode("latin-1", "replace")
+    out, seen = [], set()
+    for line in txt.splitlines():
+        if not (line.startswith("4 ") or line.startswith("4/A ")):
+            continue
+        m = re.search(r"\s(\d+)\s+(\d{8}|\d{4}-\d{2}-\d{2})\s+(edgar/data/(\d+)/(\d{10}-\d{2}-\d{6})\.txt)\s*$", line)
+        if not m:
+            continue
+        adsh = m.group(5)
+        if adsh in seen:
+            continue                                      # each filing is listed once per party (issuer, insider)
+        seen.add(adsh)
+        out.append({"adsh": adsh, "cik": m.group(4), "ciks": [m.group(4)], "filed": day.isoformat(), "file": "", "names": [line[4:66].strip()]})
+    return out
+
+
+def all_filings(since, until):
+    """Every Form 4 filed from `since` to `until` inclusive: daily indexes for finished days, full-text search for days
+    whose index isn't published yet (today, usually yesterday until the evening)."""
+    out, seen, pending = [], set(), []
+    d = since
+    while d <= until:
+        if d.weekday() < 5:
+            try:
+                got = daily_filings(d)
+            except Exception:  # noqa: BLE001
+                got = None
+            if got is None:
+                pending.append(d)
+            else:
+                for f in got:
+                    if f["adsh"] not in seen:
+                        seen.add(f["adsh"]); out.append(f)
+        d += timedelta(days=1)
+    if pending:
+        try:
+            for f in recent_filings(min(pending), until):
+                if f["adsh"] not in seen:
+                    seen.add(f["adsh"]); out.append(f)
+        except Exception as e:  # noqa: BLE001
+            print("full-text search failed for", min(pending), "→", until, e)
+            for f in current_filings():
+                if f["adsh"] not in seen:
+                    seen.add(f["adsh"]); out.append(f)
+    return out
+
+
 def current_filings(pages=3):
     """Fallback: the SEC's 'latest filings' feed — the last few hundred Form 4s with links to their folders."""
     out = []
@@ -120,6 +174,14 @@ def filing_xml(f):
     folder = f"{ARCHIVE}/{f['cik']}/{f['adsh'].replace('-', '')}"
     if f.get("file"):
         return get(f"{folder}/{f['file']}")
+    # one request: the full submission text file carries the Form 4 XML inline
+    try:
+        txt = get(f"{ARCHIVE}/{f['cik']}/{f['adsh']}.txt")
+        m = re.search(rb"<XML>\s*(.*?)\s*</XML>", txt, re.S)
+        if m and b"ownershipDocument" in m.group(1):
+            return m.group(1)
+    except Exception:  # noqa: BLE001
+        pass
     idx = get(folder + "/").decode("utf-8", "replace")
     names = re.findall(r'href="[^"]*?/([^"/]+\.xml)"', idx)
     names = [n for n in names if not n.lower().startswith(("primary_doc", "xslf345", "filingsummary"))] or names
@@ -133,6 +195,12 @@ def filing_xml(f):
 def _t(node, path, default=""):
     el = node.find(path) if node is not None else None
     return (el.text or "").strip() if el is not None and el.text else default
+
+
+def _date(s):
+    """Form 4 dates sometimes carry a timezone ('2026-11-25-05:00'); keep the calendar date only."""
+    m = re.match(r"\s*(\d{4}-\d{2}-\d{2})", s or "")
+    return m.group(1) if m else ""
 
 
 def _num(s, default=0.0):
@@ -161,14 +229,14 @@ def parse_form4(xml_bytes, adsh="", filed=""):
                        "director": _t(rel, "isDirector") in ("1", "true"), "officer": _t(rel, "isOfficer") in ("1", "true"),
                        "ten_percent": _t(rel, "isTenPercentOwner") in ("1", "true"), "other": _t(rel, "isOther") in ("1", "true"),
                        "title": title, "other_text": _t(rel, "otherText")})
-    period = _t(root, "periodOfReport")
+    period = _date(_t(root, "periodOfReport"))
     recs = []
     for tx in root.findall("nonDerivativeTable/nonDerivativeTransaction"):
         notes = " ".join(foot.get(fid.get("id"), "") for fid in tx.iter("footnoteId"))
         shares = _num(_t(tx, "transactionAmounts/transactionShares/value"))
         price = _num(_t(tx, "transactionAmounts/transactionPricePerShare/value"))
         rec = {
-            "adsh": adsh, "filed": filed or period, "trade_date": _t(tx, "transactionDate/value") or period,
+            "adsh": adsh, "filed": _date(filed) or period, "trade_date": _date(_t(tx, "transactionDate/value")) or period,
             "security": _t(tx, "securityTitle/value"), "code": _t(tx, "transactionCoding/transactionCode").upper(),
             "form_type": _t(tx, "transactionCoding/transactionFormType"),
             "ad": _t(tx, "transactionAmounts/transactionAcquiredDisposedCode/value").upper(),
@@ -187,13 +255,13 @@ def parse_form4(xml_bytes, adsh="", filed=""):
         shares = _num(_t(tx, "transactionAmounts/transactionShares/value"))
         price = _num(_t(tx, "transactionAmounts/transactionPricePerShare/value"))
         rec = {
-            "adsh": adsh, "filed": filed or period, "trade_date": _t(tx, "transactionDate/value") or period, "derivative": True,
+            "adsh": adsh, "filed": _date(filed) or period, "trade_date": _date(_t(tx, "transactionDate/value")) or period, "derivative": True,
             "security": _t(tx, "securityTitle/value"), "code": _t(tx, "transactionCoding/transactionCode").upper(),
             "form_type": _t(tx, "transactionCoding/transactionFormType"),
             "ad": _t(tx, "transactionAmounts/transactionAcquiredDisposedCode/value").upper(),
             "shares": shares, "price": price, "value": round(shares * price, 2),
             "exercise_price": _num(_t(tx, "conversionOrExercisePrice/value")),
-            "exercisable": _t(tx, "exerciseDate/value"), "expires": _t(tx, "expirationDate/value"),
+            "exercisable": _date(_t(tx, "exerciseDate/value")), "expires": _date(_t(tx, "expirationDate/value")),
             "underlying": _t(tx, "underlyingSecurity/underlyingSecurityTitle/value"),
             "underlying_shares": _num(_t(tx, "underlyingSecurity/underlyingSecurityShares/value")),
             "owned_after": _num(_t(tx, "postTransactionAmounts/sharesOwnedFollowingTransaction/value")),
