@@ -1,5 +1,13 @@
 name: test-push
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      replay:
+        description: "Re-send this many of the most recent Strong alerts as [Test] notifications (0 = just the hello message)"
+        default: "0"
+      days:
+        description: "Only alerts from the last N days"
+        default: "10"
 permissions:
   issues: write
 jobs:
@@ -14,13 +22,32 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPLAY: ${{ inputs.replay }}
+          DAYS: ${{ inputs.days }}
         run: |
           python - <<'PY'
-          import os, sys, re; sys.path.insert(0, "scanner"); import notify
-          raw = os.environ.get("VAPID_PRIVATE_KEY", "")
-          body = re.sub(r"-----(BEGIN|END)[A-Z ]*PRIVATE KEY-----|\s", "", raw)
-          print(f"key check: {len(raw)} chars, {raw.count(chr(10)) + 1} lines, header={'BEGIN' in raw}, footer={'END' in raw}, body={len(body)} base64 chars (expect 184)")
-          n = notify.send({"title": "Insider is connected", "body": "This phone will get Strong insider-buying signals, usually within 10 minutes of the SEC filing.", "tag": "insider-hello", "url": "./"},
-                          os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
-          print("delivered to", n, "device(s)")
+          import json, os, sys, time
+          from datetime import date, timedelta
+          sys.path.insert(0, "scanner"); import notify
+          repo, token = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]
+          n = int(os.environ.get("REPLAY") or 0)
+          if n <= 0:
+              print("delivered to", notify.send({"title": "Insider is connected", "body": "This phone will get Strong insider signals.", "tag": "insider-hello", "url": "./"}, repo, token), "device(s)")
+              sys.exit()
+          cut = (date.today() - timedelta(days=int(os.environ.get("DAYS") or 10))).isoformat()
+          alerts = [a for a in json.load(open("docs/data/alerts.json")) if a["label"] == "Strong" and a["date"] >= cut]
+          alerts.sort(key=lambda a: (a["date"], a["score"]), reverse=True)
+          picked = alerts[:n]
+          print(f"{len(alerts)} Strong alerts since {cut}; replaying {len(picked)}")
+          for a in reversed(picked):                      # oldest first, so the newest ends up on top of the lock screen
+              if a.get("kind") == "13d":
+                  msg = notify.stake_text(a)
+              elif a.get("kind") == "option":
+                  msg = notify.option_text(a)
+              else:
+                  msg = notify.alert_text(a["ticker"], a["name"], a, a.get("ctx", {}))
+              msg["title"] = "[Test] " + msg["title"]
+              msg["tag"] = "replay-" + a["id"]            # unique tag: each stays on the lock screen instead of replacing the last
+              print(a["date"], msg["title"], "→", notify.send(msg, repo, token), "device(s)")
+              time.sleep(1.5)
           PY
