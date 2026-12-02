@@ -278,7 +278,8 @@ def main():
     repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
     for a in [p for p in pushes if p["label"] == "Strong" and not p.get("kind")][:MAX_PUSHES_PER_RUN]:
         try:
-            notify.send(notify.alert_text(a["ticker"], a["name"], a, a["ctx"]), repo, token, dry=args.dry)
+            n = notify.send(notify.alert_text(a["ticker"], a["name"], a, a["ctx"]), repo, token, dry=args.dry)
+            log.setdefault("pushed", []).append(f"{a['ticker']} → {n} device(s)")
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             log["errors"] += 1
