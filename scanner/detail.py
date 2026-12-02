@@ -28,7 +28,7 @@ def buyers(summary_buyers, grp, events, ctx):
         owner = mine[0]["owner"] if mine else {}
         recent = [b for b in mine if (date.today() - date.fromisoformat(b["trade_date"][:10])).days <= PERSON_WINDOW]
         trades = [{"date": b["trade_date"], "shares": b["shares"], "price": b["price"], "value": b["value"], "direct": b["direct"],
-                   "nature": b.get("nature", ""), "plan": b.get("plan_10b5_1", False), "notes": b.get("notes", "")[:220], "adsh": b["adsh"],
+                   "nature": b.get("nature", ""), "plan": b.get("plan_10b5_1", False), "notes": b.get("notes", "")[:220], "adsh": b["adsh"], "filed": b.get("filed", ""),
                    "security": b.get("security", ""), "type": describe(b)} for b in recent]
         evs = sorted(ev_by_person.get(key, []), key=lambda e: e["trade_date"], reverse=True)
         same = [e for e in evs if e["adsh"] in {b["adsh"] for b in recent}]   # what else was in the same filings

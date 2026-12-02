@@ -139,6 +139,12 @@ def main():
     alerts = clean_dates(load("alerts.json", []))
     runs = load("runs.json", [])
     stamp_added(alerts, runs)
+    filed_by = {b["adsh"]: b["filed"] for b in buys if b.get("filed")}
+    for a in alerts:   # older alerts lack each trade's filing date: fill it in so the app can show the disclosure delay
+        for byr in a.get("buyers") or []:
+            for t in byr.get("trades") or []:
+                if not t.get("filed") and t.get("adsh") in filed_by:
+                    t["filed"] = filed_by[t["adsh"]]
     last_run = runs[-1]["at"][:10] if runs else None
     since = today - timedelta(days=args.days or (max(3, (today - date.fromisoformat(last_run)).days + 2) if last_run else 14))
     resume = next((r.get("resume_from") for r in reversed(runs[-5:]) if r.get("resume_from")), None) if runs and runs[-1].get("resume_from") else None

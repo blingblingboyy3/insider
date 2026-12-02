@@ -156,6 +156,8 @@ const fmt = {
   px(v){ return v==null?"—":"$"+Number(v).toFixed(2); },
   int(v){ return v==null?"—":Math.round(v).toLocaleString(); },
   date(s){ if(!s) return "—"; const d=new Date(s.slice(0,10)+"T00:00:00"); return d.toLocaleDateString(undefined,{month:"short",day:"numeric"}); },
+  bdays(t,f){ if(!t||!f) return null; let a=new Date(t.slice(0,10)+"T12:00:00"), b=new Date(f.slice(0,10)+"T12:00:00"); if(b<a) return null; let n=0; while(a<b){ a.setDate(a.getDate()+1); const w=a.getDay(); if(w&&w<6) n++; } return n; },
+  lag(t,f){ const n=fmt.bdays(t,f); if(n==null) return ""; const txt=n===0?"made public same day":n===1?"made public 1 day later":n<=2?`made public ${n} days later`:`made public ${n} days later · late`; return `<span class="${n>2?"warn":""}" title="Business days from the trade to the SEC filing. The deadline is 2.">${txt}</span>`; },
   when(iso){ if(!iso) return ""; const d=new Date(iso); return d.toLocaleDateString(undefined,{month:"short",day:"numeric"})+" · "+d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}); },
   ago(iso){ if(!iso) return ""; const m=Math.round((Date.now()-new Date(iso))/60000); return m<2?"just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago"; },
   days(s){ return Math.round((Date.now()-new Date(s.slice(0,10)+"T00:00:00"))/86400000); }
@@ -211,6 +213,13 @@ function headline(a){
   const who = a.n_insiders===1 ? `The <b>${esc(hb[0]?.role||"insider")}</b>` : `<b>${a.n_insiders} insiders</b> (${roles.slice(0,3).join(" + ")}${roles.length>3?" + more":""})`;
   return `${who} bought <b class="num">${fmt.money(a.total_value)}</b> of ${esc(a.name)} on the open market${span}, at about <span class="num">${fmt.px(a.avg_price)}</span>.`;
 }
+function lagLine(a){
+  let t=null,f=null;
+  if(isOpt(a)&&a.trade){ t=a.trade.trade_date; f=a.trade.filed; }
+  else { const ts=(a.buyers||[]).flatMap(b=>b.trades||[]).filter(x=>x.filed).sort((x,y)=>y.date.localeCompare(x.date)); if(ts[0]){ t=ts[0].date; f=ts[0].filed; } }
+  if(!t||!f) return "";
+  return `<div class="sub" style="margin:4px 0 2px">Traded ${fmt.date(t)} · ${fmt.lag(t,f)}</div>`;
+}
 function card(a){
   const c=a.ctx||{}, p=a.perf||{};
   const perf = (p.ret!=null && p.days>=1) ? `<span class="perf">since alert <b class="${p.ret>=0?"up":"down"}">${fmt.pct(p.ret,1)}</b>${p.spy!=null?`<span style="color:var(--ink3)">S&amp;P ${fmt.pct(p.spy,1)}</span>`:""}</span>` : "";
@@ -218,6 +227,7 @@ function card(a){
   return `<div class="card tap" data-alert="${esc(a.id)}">
     <div class="row">${ring(a.score,a.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="tk">${esc(a.ticker||"—")}</span><span class="kind ${KIND_CLASS(a)}">${KIND_LABEL(a)}</span><span class="pill ${a.label}">${a.label}</span>${isOpt(a)?lean(a.dir):""}</div><div class="nm">${esc(a.name)}</div></div><div class="num" style="color:var(--ink3);font-size:12px;text-align:right;white-space:nowrap" title="When this alert was added to Insider">${a.added_at?fmt.when(a.added_at):fmt.date(a.date)}</div></div>
     <div class="lead">${headline(a)}</div>${isOpt(a)?whyList((a.why||[]).slice(0,2)):""}
+    ${lagLine(a)}
     <div class="facts">${facts}</div>
     ${spark(a.spark,a.date)}${perf?`<div style="margin-top:6px">${perf}</div>`:""}</div>`; }
 /* ---------- screens ---------- */
@@ -257,8 +267,8 @@ function stakes(){
 function flowKind(f){ if(f.code==="P"&&f.ad==="A") return "buy"; if(f.code==="S"&&f.ad==="D") return f.plan_10b5_1?"plan":"sale"; if(f.code==="G") return "gift"; if(f.code==="F") return "tax"; if(f.derivative||["A","M","X","C"].includes(f.code)) return "comp"; return "other"; }
 const KIND_TXT={buy:"Open-market buy",plan:"Plan sale (10b5-1)",sale:"Discretionary sale",gift:"Gift",tax:"Shares withheld for tax",comp:"Grant / option exercise",other:"Other"};
 const KIND_COL={buy:"var(--up)",sale:"var(--down,#ff6b6b)",plan:"var(--ink2)",gift:"var(--ink3)",tax:"var(--ink3)",comp:"var(--ink3)",other:"var(--ink3)"};
-function flowRow(f){ const k=flowKind(f); if(f.plain) return `<div class="card" style="padding:11px 13px;margin-bottom:8px"><div class="row" style="gap:8px"><span class="tk" style="font-size:14px">${esc(f.company.ticker||f.company.name)}</span>${lean(f.dir)}<span style="flex:1"></span><span class="num" style="color:var(--ink3);font-size:11.5px">${fmt.date(f.trade_date)}</span></div><div style="font-size:13.5px;line-height:1.5;margin-top:5px">${esc(f.plain)}</div>${whyList(f.why)}<div class="sub" style="margin-top:6px">${esc(f.owner.name)}</div></div>`;
-  return `<div class="buy"><div><span class="tk">${esc(f.company.ticker||f.company.name)}</span> <span class="who">${esc(f.owner.name)} · ${esc(f.owner.title||roleOf(f.owner))}${f.direct===false?" · indirect":""}</span></div><div class="amt" style="color:${KIND_COL[k]}">${f.value?fmt.money(f.value):fmt.int(f.shares)+" sh"}</div><div class="who"><b style="color:${KIND_COL[k]}">${KIND_TXT[k]}</b>${f.price?` · ${fmt.int(f.shares)} sh @ ${fmt.px(f.price)}`:""}</div><div class="d">${fmt.date(f.trade_date)}</div></div>`; }
+function flowRow(f){ const k=flowKind(f); if(f.plain) return `<div class="card" style="padding:11px 13px;margin-bottom:8px"><div class="row" style="gap:8px"><span class="tk" style="font-size:14px">${esc(f.company.ticker||f.company.name)}</span>${lean(f.dir)}<span style="flex:1"></span><span class="num" style="color:var(--ink3);font-size:11.5px">${fmt.date(f.trade_date)}</span></div><div style="font-size:13.5px;line-height:1.5;margin-top:5px">${esc(f.plain)}</div>${whyList(f.why)}<div class="sub" style="margin-top:6px">${esc(f.owner.name)} · ${fmt.lag(f.trade_date,f.filed)}</div></div>`;
+  return `<div class="buy"><div><span class="tk">${esc(f.company.ticker||f.company.name)}</span> <span class="who">${esc(f.owner.name)} · ${esc(f.owner.title||roleOf(f.owner))}${f.direct===false?" · indirect":""}</span></div><div class="amt" style="color:${KIND_COL[k]}">${f.value?fmt.money(f.value):fmt.int(f.shares)+" sh"}</div><div class="who"><b style="color:${KIND_COL[k]}">${KIND_TXT[k]}</b>${f.price?` · ${fmt.int(f.shares)} sh @ ${fmt.px(f.price)}`:""}</div><div class="d">${fmt.date(f.trade_date)}<div class="sub">${fmt.lag(f.trade_date,f.filed)}</div></div></div>`; }
 function watchVerdict(rows){
   const sum=k=>rows.filter(f=>flowKind(f)===k).reduce((t,f)=>t+(f.value||0),0), n=k=>rows.filter(f=>flowKind(f)===k).length;
   const parts=[];
@@ -299,7 +309,7 @@ function companyRows(rows){ if(!rows.length) return `<div class="empty">Nothing 
 function renderList(){ const qq=(D._q||"").toLowerCase(); const rows=Object.values(D.companies).filter(c=>!qq||(c.ticker||"").toLowerCase().includes(qq)||(c.name||"").toLowerCase().includes(qq)).sort((a,b)=>b.score.score-a.score.score); $("#list").innerHTML=companyRows(rows); bind(); }
 function activity(){
   const b=D.buys.slice(0,150);
-  return `${b.length?b.map(x=>x.plain?`<div class="card tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}" style="padding:11px 13px;margin-bottom:8px"><div class="row" style="gap:8px"><span class="tk" style="font-size:14px">${esc(x.company.ticker||x.company.name)}</span><span style="flex:1"></span><span class="num" style="color:var(--ink3);font-size:11.5px">${fmt.date(x.trade_date)}</span></div><div style="font-size:13.5px;line-height:1.5;margin-top:5px">${esc(x.plain)}</div><div class="sub" style="margin-top:6px">${esc(x.owner.name)}</div></div>`:`<div class="buy tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}"><div><span class="tk">${esc(x.company.ticker||x.company.name)}</span> <span class="who">${esc(x.owner.name)} · ${esc(x.owner.title||roleOf(x.owner))}${x.plan_10b5_1?" · 10b5-1 plan":""}${x.direct===false?" · indirect":""}</span></div><div class="amt">${fmt.money(x.value)}</div><div class="who">${fmt.int(x.shares)} sh @ ${fmt.px(x.price)} → owns ${fmt.int(x.owned_after)}</div><div class="d">${fmt.date(x.trade_date)}</div></div>`).join(""):`<div class="empty">No buys read yet.</div>`}`;
+  return `${b.length?b.map(x=>x.plain?`<div class="card tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}" style="padding:11px 13px;margin-bottom:8px"><div class="row" style="gap:8px"><span class="tk" style="font-size:14px">${esc(x.company.ticker||x.company.name)}</span><span style="flex:1"></span><span class="num" style="color:var(--ink3);font-size:11.5px">${fmt.date(x.trade_date)}</span></div><div style="font-size:13.5px;line-height:1.5;margin-top:5px">${esc(x.plain)}</div><div class="sub" style="margin-top:6px">${esc(x.owner.name)} · ${fmt.lag(x.trade_date,x.filed)}</div></div>`:`<div class="buy tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}"><div><span class="tk">${esc(x.company.ticker||x.company.name)}</span> <span class="who">${esc(x.owner.name)} · ${esc(x.owner.title||roleOf(x.owner))}${x.plan_10b5_1?" · 10b5-1 plan":""}${x.direct===false?" · indirect":""}</span></div><div class="amt">${fmt.money(x.value)}</div><div class="who">${fmt.int(x.shares)} sh @ ${fmt.px(x.price)} → owns ${fmt.int(x.owned_after)}</div><div class="d">${fmt.date(x.trade_date)}<div class="sub">${fmt.lag(x.trade_date,x.filed)}</div></div></div>`).join(""):`<div class="empty">No buys read yet.</div>`}`;
 }
 function roleOf(o){ const t=(o.title||"").toLowerCase(); if(o.officer||t){ if(/chief exec|\bceo\b/.test(t)) return "CEO"; if(/chief fin|\bcfo\b/.test(t)) return "CFO"; if(/chief oper|\bcoo\b/.test(t)) return "COO"; if(/president/.test(t)) return "President"; if(/chair/.test(t)) return "Chair"; if(/chief/.test(t)) return "C-suite"; if(/vice|\bvp\b|\bevp\b|\bsvp\b/.test(t)) return "VP"; return "Officer"; } if(o.director) return "Director"; if(o.ten_percent) return "10% owner"; return "Insider"; }
 function settings(){
@@ -331,7 +341,7 @@ function insiderCard(b,i){
   const flags=[b.title||b.role, b.title&&b.flags?.director&&!/director|chair/i.test(b.title)?"Director":"", b.flags?.ten_percent?"10% owner":"", b.fund?"fund entity":""].filter(Boolean).join(" · ");
   const hold = b.holding==="direct"?"held directly":b.holding==="indirect"?`held indirectly${b.natures?.length?" ("+esc(b.natures.join("; "))+")":""}`:"direct and indirect";
   const h=b.history;
-  const trades=(b.trades||[]).map(t=>`<tr><td><div>${fmt.date(t.date)}</div><div class="sub">${esc(t.type)}${t.plan?" · 10b5-1":""}${t.direct?"":" · indirect"}</div></td><td class="n">${fmt.int(t.shares)}<div class="sub">@ ${fmt.px(t.price)}</div></td><td class="n"><b>${fmt.money(t.value)}</b></td></tr>${t.notes?`<tr><td colspan="3" class="note">${esc(t.notes)}</td></tr>`:""}`).join("");
+  const trades=(b.trades||[]).map(t=>`<tr><td><div>${fmt.date(t.date)}</div><div class="sub">${esc(t.type)}${t.plan?" · 10b5-1":""}${t.direct?"":" · indirect"}</div>${t.filed?`<div class="sub">${fmt.lag(t.date,t.filed)}</div>`:""}</td><td class="n">${fmt.int(t.shares)}<div class="sub">@ ${fmt.px(t.price)}</div></td><td class="n"><b>${fmt.money(t.value)}</b></td></tr>${t.notes?`<tr><td colspan="3" class="note">${esc(t.notes)}</td></tr>`:""}`).join("");
   const also=(b.also||[]).map(e=>`<div class="also"><span>${fmt.date(e.date)}</span><span>${esc(e.type)}${e.derivative&&e.exercise_price?` · strike ${fmt.px(e.exercise_price)}`:""}${e.expires?` · exp ${fmt.date(e.expires)}`:""}</span><span class="num">${fmt.int(e.shares)}${e.price?` @ ${fmt.px(e.price)}`:""}</span></div>`).join("");
   const tl=h?.timeline?.map(t=>`<div class="also"><span>${fmt.date(t.date)}</span><span class="${t.ad==="A"?"ok":t.ad==="D"?"warn":""}">${esc(t.type)}</span><span class="num">${fmt.int(t.shares)}${t.price?` @ ${fmt.px(t.price)}`:""}</span></div>`).join("")||"";
   const key=esc(b.name).replace(/'/g,"\\'");
@@ -374,7 +384,7 @@ function detailView(a, isCompany){
       <div class="kv" style="margin-top:10px"><div><div class="k">Paid / received</div><div class="v">${fmt.money(t.value)}</div></div><div><div class="k">Expires</div><div class="v">${t.expires?new Date(t.expires+"T12:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"—"}</div></div><div><div class="k">Strike</div><div class="v">${t.exercise_price?fmt.px(t.exercise_price):"—"}</div></div><div><div class="k">Stock now</div><div class="v">${fmt.px(c.price)}</div></div></div>
       ${whyList(a.why)}${t.notes?`<div class="sec">The filing's notes</div><div class="quote">${esc(t.notes)}</div>`:""}</div>
     ${perfCard}
-    <h2>Who</h2><div class="card"><b>${esc(a.owner?.name||"")}</b><div class="sub">${esc(a.owner?.title||a.role||"")}</div><div class="sub" style="margin-top:4px">Traded ${fmt.date(t.trade_date)} · filed ${fmt.date(t.filed)} · ${esc(t.security||"")}</div></div>
+    <h2>Who</h2><div class="card"><b>${esc(a.owner?.name||"")}</b><div class="sub">${esc(a.owner?.title||a.role||"")}</div><div class="sub" style="margin-top:4px">Traded ${fmt.date(t.trade_date)} · filed ${fmt.date(t.filed)} (${fmt.lag(t.trade_date,t.filed)}) · ${esc(t.security||"")}</div></div>
     <h2>The company</h2><div class="card">${companyCard(a)}</div>
     ${filings?`<h2>Filings</h2><div class="card links" style="padding-top:8px">${filings}</div>`:""}
     <div class="disc">Information, not a recommendation. Reasons are possibilities read from the filing and the trade's size, not the insider's stated motive.</div></div>`;
