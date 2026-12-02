@@ -1,7 +1,6 @@
 name: scan
 on:
-  schedule:
-    - cron: "5,15,25,35,45,55 * * * *"   # off-peak minutes; GitHub runs the :00/:10 slots late
+  # Started every 10 minutes by the Cloudflare Worker in cloudflare/worker.js (GitHub's own schedule fired only every 6-12h).
   workflow_dispatch:
     inputs:
       days:
