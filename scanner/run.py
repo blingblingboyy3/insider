@@ -84,6 +84,20 @@ def watchlist():
     return sorted({t.upper() for t in w if t.upper() not in ("WATCH", "ADD", "THE", "AND")})
 
 
+def stamp_added(alerts, runs):
+    """Older alerts were saved without the time they were added: recover it from the run log where we can."""
+    for a in alerts:
+        if a.get("added_at"):
+            continue
+        tk = a.get("ticker") or ""
+        exact = f"{tk} {a.get('label')} {a.get('score')}"
+        same_day = [r for r in runs if r["at"][:10] == a["date"] and tk]
+        hit = next((r for r in same_day if any(x.endswith(exact) for x in r.get("alerts", []))), None) \
+            or next((r for r in same_day if any(tk in x.split() for x in r.get("alerts", []))), None)
+        if hit:
+            a["added_at"] = hit["at"]
+
+
 def save(name, obj):
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / name).write_text(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
@@ -124,6 +138,7 @@ def main():
             explain.annotate(b)
     alerts = clean_dates(load("alerts.json", []))
     runs = load("runs.json", [])
+    stamp_added(alerts, runs)
     last_run = runs[-1]["at"][:10] if runs else None
     since = today - timedelta(days=args.days or (max(3, (today - date.fromisoformat(last_run)).days + 2) if last_run else 14))
     resume = next((r.get("resume_from") for r in reversed(runs[-5:]) if r.get("resume_from")), None) if runs and runs[-1].get("resume_from") else None
@@ -271,6 +286,7 @@ def main():
                      "first_trade": sc["first_trade"], "last_trade": sc["last_trade"], "take": sc["take"],
                      "ctx": entry["ctx"], "price_at_alert": ctx.get("price"), "perf": {}, "spark": entry["spark"],
                      "filings": sorted({b["adsh"] for b in grp}), "sells_90d": sc["sells_90d"]}
+            alert["added_at"] = log["at"]
             alerts.append(alert)
             pushes.append(alert)
             log["alerts"].append(f"{comp['ticker']} {sc['label']} {sc['score']}")
@@ -302,6 +318,7 @@ def main():
              "trade": b, "plain": b["plain"], "why": b["why"], "dir": b["dir"], "total_value": b["value"], "expires": b.get("expires"),
              "ctx": {k: v for k, v in ctx.items() if k != "history"}, "price_at_alert": ctx.get("price"), "perf": {}, "spark": ctx.get("history", [])[-90:],
              "filings": [b["adsh"]], "reasons": b["why"], "points": {}, "take": b["plain"]}
+        a["added_at"] = log["at"]
         alerts.append(a)
         pushes.append(a)
         log["alerts"].append(f"OPT {a['ticker']} {label} {explain._money(b['value'])} {b['dir']}")
@@ -389,6 +406,7 @@ def main():
 
     if args.rescore:
         # re-score stored 13D filings under current rules and rebuild their alerts
+        added13 = {a["id"]: a.get("added_at") for a in alerts if a.get("kind") == "13d"}
         alerts = [a for a in alerts if a.get("kind") != "13d"]
         for rec in sorted(stakes, key=lambda r: r["filed"]):
             comp = rec.get("company") or {}
@@ -404,7 +422,8 @@ def main():
                                "date": rec["filed"], "label": sc["label"], "score": sc["score"], "reasons": sc["reasons"], "points": sc["points"], "take": sc["take"],
                                "filers": rec["filers"], "percent": rec["percent"], "shares": rec["shares"], "stake_value": sc["stake_value"], "purpose": rec["purpose"],
                                "form": rec["form"], "amendment": rec["amendment"], "event_date": rec["event_date"], "lead": sc["lead"], "kinds": sc["kinds"],
-                               "ctx": rec["ctx"], "price_at_alert": rec["ctx"].get("price"), "perf": {}, "spark": rec.get("spark", []), "filings": [rec["adsh"]]})
+                               "ctx": rec["ctx"], "price_at_alert": rec["ctx"].get("price"), "perf": {}, "spark": rec.get("spark", []), "filings": [rec["adsh"]],
+                               "added_at": added13.get(f"13d-{rec['adsh']}") or log["at"]})
         alerts.sort(key=lambda a: a["date"])
         save("stakes.json", stakes)
 
