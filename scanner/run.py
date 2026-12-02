@@ -24,6 +24,7 @@ import notify  # noqa: E402
 import score  # noqa: E402
 import detail  # noqa: E402
 import bigmoney  # noqa: E402
+import explain  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("INSIDER_DATA") or (ROOT / "docs" / "data"))
@@ -33,6 +34,9 @@ MAX_FILINGS_PER_RUN = 6000
 TIME_BUDGET = 19 * 60          # seconds spent reading filings per run; the rest is left for scoring and saving (job limit 28 min)
 KEEP_FLOWS_DAYS = 90
 BIG_SALE = 1_000_000           # open-market sales at least this size are kept for every company
+BET_KEEP = 100_000             # options/swap trades at least this size are kept for every company
+BET_ALERT = 250_000            # ...and alerted on at this size (Strong, pushed, from $1M)
+BET_STRONG = 1_000_000
 DEFAULT_WATCH = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "AMD", "NFLX", "PLTR", "JPM"]
 MAX_PUSHES_PER_RUN = 5
 REALERT_GAP_DAYS = 30
@@ -94,6 +98,7 @@ def compact(b):
     out = {k: b[k] for k in KEEP if k in b}
     out["notes"] = (b.get("notes") or "")[:300]
     out["owner"] = {k: v for k, v in b["owner"].items() if k != "other_text"}
+    explain.annotate(out)
     return out
 
 
@@ -113,7 +118,10 @@ def main():
     t0 = time.time()
     today = datetime.now(timezone.utc).date()
     seen = set(load("seen.json", []))
-    buys = clean_dates(load("buys.json", []))
+    buys = [b for b in clean_dates(load("buys.json", [])) if not b.get("derivative")]   # option/swap buys now live in flows as bets
+    for b in buys:
+        if "plain" not in b:
+            explain.annotate(b)
     alerts = clean_dates(load("alerts.json", []))
     runs = load("runs.json", [])
     last_run = runs[-1]["at"][:10] if runs else None
@@ -169,10 +177,17 @@ def main():
     # news is never silent here just because nobody bought
     watch = watchlist()
     flows = clean_dates(load("flows.json", []))
+    for f in flows:
+        if "plain" not in f:
+            explain.annotate(f)
     have_f = {tkey(e) for e in flows}
+    new_bets = []
     for e in new_events + new_buys:
         tick = (e["company"].get("ticker") or "").upper()
-        keep = tick in watch or (edgar.is_open_market_sale(e) and e["value"] >= BIG_SALE)
+        ex = explain.explain(e)
+        if ex["bet"] and e.get("derivative") and e["value"] >= BET_ALERT:
+            new_bets.append(dict(compact(e)))
+        keep = tick in watch or (edgar.is_open_market_sale(e) and e["value"] >= BIG_SALE and not ex.get("suspect")) or (ex["bet"] and e.get("derivative") and e["value"] >= BET_KEEP)
         if keep and tkey(e) not in have_f:
             c = compact(e)
             c["label"] = edgar.describe(e)
@@ -203,7 +218,7 @@ def main():
             log["watch_sync"] = today.isoformat()
         except Exception as e:  # noqa: BLE001
             print("watchlist sync failed:", e)
-    flows = [f for f in flows if f["trade_date"] >= fcut and (f.get("watch") or f["value"] >= BIG_SALE)]
+    flows = [f for f in flows if f["trade_date"] >= fcut and (f.get("watch") or (f["value"] >= BIG_SALE and not f.get("suspect")) or (f.get("bet") and f.get("derivative") and f["value"] >= BET_KEEP))]
     for f in flows:
         f["watch"] = (f["company"].get("ticker") or "").upper() in watch
     buy_cos = {b["company"]["cik"] for b in buys}
@@ -261,9 +276,37 @@ def main():
             log["alerts"].append(f"{comp['ticker']} {sc['label']} {sc['score']}")
     pushes.sort(key=lambda a: -a["score"])
     repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
-    for a in [p for p in pushes if p["label"] == "Strong"][:MAX_PUSHES_PER_RUN]:
+    for a in [p for p in pushes if p["label"] == "Strong" and not p.get("kind")][:MAX_PUSHES_PER_RUN]:
         try:
             notify.send(notify.alert_text(a["ticker"], a["name"], a, a["ctx"]), repo, token, dry=args.dry)
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            log["errors"] += 1
+
+    # 3a. options and swap bets: an insider buying puts/calls or writing options with real money ----------------
+    for b in sorted(new_bets, key=lambda x: -x["value"]):
+        comp = b["company"]
+        key = comp.get("ticker") or ("cik" + comp["cik"])
+        owner = b["owner"].get("cik") or b["owner"].get("name")
+        if any(a.get("kind") == "option" and a["key"] == key and a.get("owner_id") == owner and (today - date.fromisoformat(a["date"])).days < REALERT_GAP_DAYS for a in alerts):
+            continue
+        label = "Strong" if b["value"] >= BET_STRONG else "Notable"
+        bscore = min(100, 50 + int(b["value"] / 100_000))
+        try:
+            ctx = {"tier": "unknown"} if args.no_market else market.context(comp.get("ticker", ""), comp["cik"])
+        except Exception:  # noqa: BLE001
+            ctx = {"tier": "unknown"}
+        a = {"id": f"opt-{b['adsh']}-{owner}", "kind": "option", "key": key, "ticker": comp.get("ticker") or ctx.get("ticker", ""), "name": comp["name"], "cik": comp["cik"],
+             "date": today.isoformat(), "label": label, "score": bscore, "owner_id": owner, "owner": b["owner"], "role": explain.role(b["owner"]),
+             "trade": b, "plain": b["plain"], "why": b["why"], "dir": b["dir"], "total_value": b["value"], "expires": b.get("expires"),
+             "ctx": {k: v for k, v in ctx.items() if k != "history"}, "price_at_alert": ctx.get("price"), "perf": {}, "spark": ctx.get("history", [])[-90:],
+             "filings": [b["adsh"]], "reasons": b["why"], "points": {}, "take": b["plain"]}
+        alerts.append(a)
+        pushes.append(a)
+        log["alerts"].append(f"OPT {a['ticker']} {label} {explain._money(b['value'])} {b['dir']}")
+    for a in [p for p in pushes if p.get("kind") == "option" and p["label"] == "Strong"][:MAX_PUSHES_PER_RUN]:
+        try:
+            notify.send(notify.option_text(a), repo, token, dry=args.dry)
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             log["errors"] += 1

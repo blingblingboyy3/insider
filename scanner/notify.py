@@ -121,6 +121,17 @@ def alert_text(ticker, company, sc, ctx):
             "tag": f"insider-{ticker}", "ticker": ticker, "url": f"./#{ticker}"}
 
 
+def option_text(a):
+    """Lock-screen text for an options/swap bet: who, what, how much, expiry."""
+    t = a.get("trade", {})
+    lean = {"bullish": "bullish", "bearish": "bearish", "hedge": "hedge", "neutral": ""}.get(a.get("dir"), "")
+    head = f"{a['ticker'] or a['name']} · {a['role']} options trade · {_money(a['total_value'])}" + (f" · {lean}" if lean else "")
+    body = a["plain"]
+    if a.get("why"):
+        body += " Possible reason: " + a["why"][0][0].lower() + a["why"][0][1:] + "."
+    return {"title": head, "body": body[:240], "tag": f"opt-{a['ticker']}", "ticker": a["ticker"], "url": f"./#{a['ticker']}"}
+
+
 def _money(v):
     a = abs(v or 0)
     for unit, div in (("B", 1e9), ("M", 1e6), ("K", 1e3)):

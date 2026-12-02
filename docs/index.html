@@ -54,6 +54,9 @@ h2{font-size:12px;letter-spacing:.9px;text-transform:uppercase;color:var(--ink3)
 .kind{font:600 10px var(--mono);letter-spacing:.7px;text-transform:uppercase;padding:3px 7px;border-radius:6px;white-space:nowrap}
 .kind.insider{color:var(--up);background:var(--up2)}
 .kind.stake{color:var(--blue);background:var(--blue2)}
+.kind.option{color:var(--strong);background:var(--strong2)}
+.why{margin:6px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--ink2);line-height:1.45}.why li{padding-left:14px;position:relative;margin-top:3px}.why li:before{content:"·";position:absolute;left:3px;color:var(--ink3)}
+.lean{font:600 10px var(--mono);letter-spacing:.6px;text-transform:uppercase;padding:2px 6px;border-radius:5px}.lean.bullish{color:var(--up);background:var(--up2)}.lean.bearish{color:var(--down);background:rgba(255,107,107,.12)}.lean.hedge,.lean.neutral{color:var(--ink2);background:var(--bg3)}
 .ring{width:44px;height:44px;flex:none;position:relative}
 .ring svg{transform:rotate(-90deg)}
 .ring .t{position:absolute;inset:0;display:grid;place-items:center;font:600 13px var(--mono)}
@@ -186,6 +189,11 @@ async function load(){
   try{ if(!localStorage.getItem("insider.intro")){ intro(); } }catch(e){}
 }
 const isStake = a => a.kind==="13d";
+const isOpt = a => a.kind==="option";
+const KIND_LABEL = a => isStake(a)?"13D stake":isOpt(a)?"Options trade":"Insider buy";
+const KIND_CLASS = a => isStake(a)?"stake":isOpt(a)?"option":"insider";
+function whyList(w){ return (w&&w.length)?`<div class="sub" style="margin-top:8px;font-size:10.5px;letter-spacing:.6px;text-transform:uppercase;color:var(--ink3)">Possible reasons</div><ul class="why">${w.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""; }
+function lean(d){ return d&&d!=="neutral"?`<span class="lean ${d}">${d}</span>`:""; }
 function ring(score,label){ const r=18,c=2*Math.PI*r,col=label==="Strong"?"var(--strong)":label==="Notable"?"var(--up)":"var(--ink3)";
   return `<div class="ring"><svg width="44" height="44" viewBox="0 0 44 44"><circle cx="22" cy="22" r="${r}" stroke="var(--bg3)" stroke-width="4" fill="none"/><circle cx="22" cy="22" r="${r}" stroke="${col}" stroke-width="4" fill="none" stroke-dasharray="${c}" stroke-dashoffset="${c*(1-Math.min(score,100)/100)}" stroke-linecap="round"/></svg><div class="t">${score}</div></div>`; }
 function spark(pts, markDate){ if(!pts||pts.length<2) return ""; const w=300,h=44,vals=pts.map(p=>p[1]),mn=Math.min(...vals),mx=Math.max(...vals),sp=(mx-mn)||1;
@@ -193,6 +201,7 @@ function spark(pts, markDate){ if(!pts||pts.length<2) return ""; const w=300,h=4
   const up=vals[vals.length-1]>=vals[0]; let mark=""; if(markDate){ const i=pts.findIndex(p=>p[0]>=markDate); if(i>=0) mark=`<circle cx="${X(i)}" cy="${Y(pts[i][1])}" r="3.2" fill="var(--strong)"/>`; }
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="${up?"var(--up)":"var(--down)"}" stroke-width="1.6"/>${mark}</svg>`; }
 function headline(a){
+  if(isOpt(a)) return esc(a.plain||"");
   if(isStake(a)){ const v=a.stake_value?` (~${fmt.money(a.stake_value)})`:""; return `<b>${esc(a.lead)}</b> ${a.amendment?"raised its stake to":"disclosed a"} <b class="num">${(a.percent||0).toFixed(1)}%</b> ${a.amendment?"of":"stake in"} ${esc(a.name)}${v}${a.kinds?.includes("activist")?" — a known activist":""}.`; }
   const hb=(a.buyers||[]).filter(b=>!b.fund); const span=a.first_trade&&a.last_trade&&a.first_trade!==a.last_trade?` over ${Math.max(1,Math.round((new Date(a.last_trade)-new Date(a.first_trade))/86400000))} days`:"";
   const rank={"CEO":0,"CFO":1,"Chair":2,"President":3,"COO":4,"C-suite":5,"General Counsel":6,"VP":7,"Officer":8,"Director":9,"10% owner":10,"Insider":11};
@@ -206,8 +215,8 @@ function card(a){
   const perf = (p.ret!=null && p.days>=1) ? `<span class="perf">since alert <b class="${p.ret>=0?"up":"down"}">${fmt.pct(p.ret,1)}</b>${p.spy!=null?`<span style="color:var(--ink3)">S&amp;P ${fmt.pct(p.spy,1)}</span>`:""}</span>` : "";
   const facts = `${c.market_cap?`<span><b>${fmt.money(c.market_cap)}</b> cap</span>`:""}${c.price?`<span>now <b>${fmt.px(c.price)}</b></span>`:""}${c.off_high!=null?`<span><b>${fmt.pct(c.off_high)}</b> vs 52w high</span>`:""}${isStake(a)?`<span>${a.amendment?"amendment":"new 13D"}</span>`:(c.industry?`<span>${esc(c.industry)}</span>`:"")}`;
   return `<div class="card tap" data-alert="${esc(a.id)}">
-    <div class="row">${ring(a.score,a.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="tk">${esc(a.ticker||"—")}</span><span class="kind ${isStake(a)?"stake":"insider"}">${isStake(a)?"13D stake":"Insider buy"}</span><span class="pill ${a.label}">${a.label}</span></div><div class="nm">${esc(a.name)}</div></div><div class="num" style="color:var(--ink3);font-size:12px">${fmt.date(a.date)}</div></div>
-    <div class="lead">${headline(a)}</div>
+    <div class="row">${ring(a.score,a.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="tk">${esc(a.ticker||"—")}</span><span class="kind ${KIND_CLASS(a)}">${KIND_LABEL(a)}</span><span class="pill ${a.label}">${a.label}</span>${isOpt(a)?lean(a.dir):""}</div><div class="nm">${esc(a.name)}</div></div><div class="num" style="color:var(--ink3);font-size:12px">${fmt.date(a.date)}</div></div>
+    <div class="lead">${headline(a)}</div>${isOpt(a)?whyList((a.why||[]).slice(0,2)):""}
     <div class="facts">${facts}</div>
     ${spark(a.spark,a.date)}${perf?`<div style="margin-top:6px">${perf}</div>`:""}</div>`; }
 /* ---------- screens ---------- */
@@ -247,7 +256,8 @@ function stakes(){
 function flowKind(f){ if(f.code==="P"&&f.ad==="A") return "buy"; if(f.code==="S"&&f.ad==="D") return f.plan_10b5_1?"plan":"sale"; if(f.code==="G") return "gift"; if(f.code==="F") return "tax"; if(f.derivative||["A","M","X","C"].includes(f.code)) return "comp"; return "other"; }
 const KIND_TXT={buy:"Open-market buy",plan:"Plan sale (10b5-1)",sale:"Discretionary sale",gift:"Gift",tax:"Shares withheld for tax",comp:"Grant / option exercise",other:"Other"};
 const KIND_COL={buy:"var(--up)",sale:"var(--down,#ff6b6b)",plan:"var(--ink2)",gift:"var(--ink3)",tax:"var(--ink3)",comp:"var(--ink3)",other:"var(--ink3)"};
-function flowRow(f){ const k=flowKind(f); return `<div class="buy"><div><span class="tk">${esc(f.company.ticker||f.company.name)}</span> <span class="who">${esc(f.owner.name)} · ${esc(f.owner.title||roleOf(f.owner))}${f.direct===false?" · indirect":""}</span></div><div class="amt" style="color:${KIND_COL[k]}">${f.value?fmt.money(f.value):fmt.int(f.shares)+" sh"}</div><div class="who"><b style="color:${KIND_COL[k]}">${KIND_TXT[k]}</b>${f.price?` · ${fmt.int(f.shares)} sh @ ${fmt.px(f.price)}`:""}</div><div class="d">${fmt.date(f.trade_date)}</div></div>`; }
+function flowRow(f){ const k=flowKind(f); if(f.plain) return `<div class="card" style="padding:11px 13px;margin-bottom:8px"><div class="row" style="gap:8px"><span class="tk" style="font-size:14px">${esc(f.company.ticker||f.company.name)}</span>${lean(f.dir)}<span style="flex:1"></span><span class="num" style="color:var(--ink3);font-size:11.5px">${fmt.date(f.trade_date)}</span></div><div style="font-size:13.5px;line-height:1.5;margin-top:5px">${esc(f.plain)}</div>${whyList(f.why)}<div class="sub" style="margin-top:6px">${esc(f.owner.name)}</div></div>`;
+  return `<div class="buy"><div><span class="tk">${esc(f.company.ticker||f.company.name)}</span> <span class="who">${esc(f.owner.name)} · ${esc(f.owner.title||roleOf(f.owner))}${f.direct===false?" · indirect":""}</span></div><div class="amt" style="color:${KIND_COL[k]}">${f.value?fmt.money(f.value):fmt.int(f.shares)+" sh"}</div><div class="who"><b style="color:${KIND_COL[k]}">${KIND_TXT[k]}</b>${f.price?` · ${fmt.int(f.shares)} sh @ ${fmt.px(f.price)}`:""}</div><div class="d">${fmt.date(f.trade_date)}</div></div>`; }
 function watchVerdict(rows){
   const sum=k=>rows.filter(f=>flowKind(f)===k).reduce((t,f)=>t+(f.value||0),0), n=k=>rows.filter(f=>flowKind(f)===k).length;
   const parts=[];
@@ -269,11 +279,14 @@ function watch(){
     body = wl.slice().sort((a,b)=>byT(b).length-byT(a).length||a.localeCompare(b)).map(t=>{ const rows=byT(t); const open=D._wopen===t;
       return `<div class="card tap" onclick="D._wopen=D._wopen==='${t}'?null:'${t}';render()" style="padding:12px 14px"><div class="row"><span class="tk">${esc(t)}</span><span class="nm" style="flex:1">${esc(rows[0]?.company.name||"")}</span><span class="hint">${rows.length} filing${rows.length===1?"":"s"} · 90d</span></div>
         <div style="font-size:13px;color:var(--ink2);line-height:1.5;margin-top:6px">${rows.length?watchVerdict(rows):"No insider filings in the last 90 days."}${rows.length?`<div class="hint" style="margin-top:6px">${open?"tap to close":"tap for each filing"}</div>`:""}</div>${open&&rows.length?`<div style="margin-top:10px">${rows.slice(0,40).map(flowRow).join("")}</div>`:""}</div>`; }).join("") || `<div class="empty">Watchlist is empty.</div>`;
+  } else if(mode==="opt"){
+    const o=D.flows.filter(f=>f.derivative&&f.bet).slice(0,150);
+    body = `<div class="hint" style="margin:0 0 10px">Insiders buying or writing puts and calls, and equity swaps, $100K and up — any company. $250K+ shows as an alert; $1M+ pushes to your phone.</div>` + (o.length?o.map(flowRow).join(""):`<div class="empty">No insider options trades in the last 90 days yet. They're rare — a few a month across the whole market.</div>`);
   } else {
     body = big.length?big.map(flowRow).join(""):`<div class="empty">No $1M+ open-market sales read yet. They fill in from the next scan.</div>`;
   }
-  return `<div class="what"><b>Watch</b> — what insiders did at the companies you follow ${q("watch")}, and every open-market sale of $1M or more anywhere. Sales are shown, not alerted on: most are taxes or diversification, and pre-scheduled plan sales ${q("plan")} say almost nothing about today's news.</div>
-    <div class="seg"><button class="${mode==="list"?"on":""}" onclick="D._wmode='list';render()">Watchlist</button><button class="${mode==="big"?"on":""}" onclick="D._wmode='big';render()">Big sales</button></div>
+  return `<div class="what"><b>Watch</b> — what insiders did at the companies you follow ${q("watch")}, every open-market sale of $1M or more, and every insider options trade, in plain English with possible reasons. Sales are shown, not alerted on: most are taxes or diversification, and pre-scheduled plan sales ${q("plan")} say almost nothing about today's news.</div>
+    <div class="seg"><button class="${mode==="list"?"on":""}" onclick="D._wmode='list';render()">Watchlist</button><button class="${mode==="big"?"on":""}" onclick="D._wmode='big';render()">Big sales</button><button class="${mode==="opt"?"on":""}" onclick="D._wmode='opt';render()">Options</button></div>
     ${mode==="list"?`<div class="row" style="margin:0 0 10px"><span class="hint">${wl.join(" · ")}</span><span style="flex:1"></span>${edit}</div>`:""}${body}`;
 }
 function browse(){
@@ -285,7 +298,7 @@ function companyRows(rows){ if(!rows.length) return `<div class="empty">Nothing 
 function renderList(){ const qq=(D._q||"").toLowerCase(); const rows=Object.values(D.companies).filter(c=>!qq||(c.ticker||"").toLowerCase().includes(qq)||(c.name||"").toLowerCase().includes(qq)).sort((a,b)=>b.score.score-a.score.score); $("#list").innerHTML=companyRows(rows); bind(); }
 function activity(){
   const b=D.buys.slice(0,150);
-  return `${b.length?b.map(x=>`<div class="buy tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}"><div><span class="tk">${esc(x.company.ticker||x.company.name)}</span> <span class="who">${esc(x.owner.name)} · ${esc(x.owner.title||roleOf(x.owner))}${x.plan_10b5_1?" · 10b5-1 plan":""}${x.direct===false?" · indirect":""}</span></div><div class="amt">${fmt.money(x.value)}</div><div class="who">${fmt.int(x.shares)} sh @ ${fmt.px(x.price)} → owns ${fmt.int(x.owned_after)}</div><div class="d">${fmt.date(x.trade_date)}</div></div>`).join(""):`<div class="empty">No buys read yet.</div>`}`;
+  return `${b.length?b.map(x=>x.plain?`<div class="card tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}" style="padding:11px 13px;margin-bottom:8px"><div class="row" style="gap:8px"><span class="tk" style="font-size:14px">${esc(x.company.ticker||x.company.name)}</span><span style="flex:1"></span><span class="num" style="color:var(--ink3);font-size:11.5px">${fmt.date(x.trade_date)}</span></div><div style="font-size:13.5px;line-height:1.5;margin-top:5px">${esc(x.plain)}</div><div class="sub" style="margin-top:6px">${esc(x.owner.name)}</div></div>`:`<div class="buy tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}"><div><span class="tk">${esc(x.company.ticker||x.company.name)}</span> <span class="who">${esc(x.owner.name)} · ${esc(x.owner.title||roleOf(x.owner))}${x.plan_10b5_1?" · 10b5-1 plan":""}${x.direct===false?" · indirect":""}</span></div><div class="amt">${fmt.money(x.value)}</div><div class="who">${fmt.int(x.shares)} sh @ ${fmt.px(x.price)} → owns ${fmt.int(x.owned_after)}</div><div class="d">${fmt.date(x.trade_date)}</div></div>`).join(""):`<div class="empty">No buys read yet.</div>`}`;
 }
 function roleOf(o){ const t=(o.title||"").toLowerCase(); if(o.officer||t){ if(/chief exec|\bceo\b/.test(t)) return "CEO"; if(/chief fin|\bcfo\b/.test(t)) return "CFO"; if(/chief oper|\bcoo\b/.test(t)) return "COO"; if(/president/.test(t)) return "President"; if(/chair/.test(t)) return "Chair"; if(/chief/.test(t)) return "C-suite"; if(/vice|\bvp\b|\bevp\b|\bsvp\b/.test(t)) return "VP"; return "Officer"; } if(o.director) return "Director"; if(o.ten_percent) return "10% owner"; return "Insider"; }
 function settings(){
@@ -350,8 +363,20 @@ function detailView(a, isCompany){
   const perfCard = p.ret!=null?`<div class="card"><div class="row"><div style="flex:1"><div class="sub" style="text-transform:uppercase;letter-spacing:.6px;font-size:10.5px">Since alert · ${p.days} days ${q("since")}</div><div class="num ${p.ret>=0?"ok":"warn"}" style="font-size:22px">${fmt.pct(p.ret,1)}</div></div><div style="text-align:right"><div class="sub" style="text-transform:uppercase;letter-spacing:.6px;font-size:10.5px">S&amp;P same period</div><div class="num" style="font-size:22px">${fmt.pct(p.spy,1)}</div></div></div></div>`:"";
   const sl = a.sells_90d || sc.sells_90d;
   const top = `<div class="detail"><button class="back" onclick="detail=null;render()">‹ Back</button>
-    <div class="hd">${ring(sc.score,sc.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="tk">${esc(a.ticker||"—")}</span><span class="kind ${stake?"stake":"insider"}">${stake?"13D stake":"Insider buy"}</span><span class="pill ${sc.label}">${sc.label}</span></div><div class="nm">${esc(a.name)}</div></div></div>
+    <div class="hd">${ring(sc.score,sc.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="tk">${esc(a.ticker||"—")}</span><span class="kind ${KIND_CLASS(a)}">${KIND_LABEL(a)}</span><span class="pill ${sc.label}">${sc.label}</span></div><div class="nm">${esc(a.name)}</div></div></div>
     ${spark(a.spark, isCompany?null:a.date)}`;
+  if(isOpt(a)){
+    const t=a.trade||{};
+    return top + `
+    <h2>What happened</h2><div class="card"><div class="lead" style="margin-top:0">${esc(a.plain)}</div>${lean(a.dir)?`<div style="margin-top:8px">${lean(a.dir)}</div>`:""}
+      <div class="kv" style="margin-top:10px"><div><div class="k">Paid / received</div><div class="v">${fmt.money(t.value)}</div></div><div><div class="k">Expires</div><div class="v">${t.expires?new Date(t.expires+"T12:00").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"—"}</div></div><div><div class="k">Strike</div><div class="v">${t.exercise_price?fmt.px(t.exercise_price):"—"}</div></div><div><div class="k">Stock now</div><div class="v">${fmt.px(c.price)}</div></div></div>
+      ${whyList(a.why)}${t.notes?`<div class="sec">The filing's notes</div><div class="quote">${esc(t.notes)}</div>`:""}</div>
+    ${perfCard}
+    <h2>Who</h2><div class="card"><b>${esc(a.owner?.name||"")}</b><div class="sub">${esc(a.owner?.title||a.role||"")}</div><div class="sub" style="margin-top:4px">Traded ${fmt.date(t.trade_date)} · filed ${fmt.date(t.filed)} · ${esc(t.security||"")}</div></div>
+    <h2>The company</h2><div class="card">${companyCard(a)}</div>
+    ${filings?`<h2>Filings</h2><div class="card links" style="padding-top:8px">${filings}</div>`:""}
+    <div class="disc">Information, not a recommendation. Reasons are possibilities read from the filing and the trade's size, not the insider's stated motive.</div></div>`;
+  }
   if(stake){
     return top + `
     <h2>What happened</h2><div class="card"><div class="lead" style="margin-top:0">${headline(a)}</div>

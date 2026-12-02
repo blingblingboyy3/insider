@@ -346,11 +346,12 @@ def role_of(owner):
 
 
 def is_open_market_buy(rec):
-    return rec["code"] == "P" and rec["ad"] == "A" and rec["shares"] > 0 and rec["price"] > 0
+    """Common stock bought on the open market. Derivatives (options, swaps) are handled as 'bets' in explain.py."""
+    return rec["code"] == "P" and rec["ad"] == "A" and rec["shares"] > 0 and rec["price"] > 0 and not rec.get("derivative")
 
 
 def is_open_market_sale(rec):
-    return rec["code"] == "S" and rec["ad"] == "D" and rec["shares"] > 0 and rec["price"] > 0
+    return rec["code"] == "S" and rec["ad"] == "D" and rec["shares"] > 0 and rec["price"] > 0 and not rec.get("derivative")
 
 
 def looks_like_fund(name):
