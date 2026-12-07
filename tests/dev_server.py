@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HOSTS = {"query1.finance.yahoo.com", "query2.finance.yahoo.com", "feeds.finance.yahoo.com", "api.nasdaq.com", "news.google.com",
-         "www.sec.gov", "data.sec.gov", "efts.sec.gov", "api.coingecko.com", "api.exchange.coinbase.com", "api.kraken.com", "api.coinpaprika.com"}
+         "www.sec.gov", "data.sec.gov", "efts.sec.gov", "api.coingecko.com", "api.exchange.coinbase.com", "api.kraken.com", "api.coinpaprika.com", "www.bing.com", "api.gdeltproject.org"}
 
 
 class Handler(SimpleHTTPRequestHandler):

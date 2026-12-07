@@ -38,6 +38,8 @@ const yahoo = url => ({ name: "yahoo", url, headers: { "User-Agent": YAHOO_UA } 
 // Nasdaq answers 200 with "data":null for a ticker it doesn't know, so its answers are read and checked before use.
 const nasdaq = url => ({ name: "nasdaq", url, headers: { "User-Agent": BROWSER_UA, Accept: "application/json, text/plain, */*" }, empty: /^\s*\{\s*"data"\s*:\s*null/ });
 const google = q => ({ name: "google-news", url: `https://news.google.com/rss/search?q=${enc(q)}&hl=en-US&gl=US&ceid=US:en`, headers: { "User-Agent": BROWSER_UA } });
+const bing = q => ({ name: "bing-news", url: `https://www.bing.com/news/search?q=${enc(q)}&format=rss`, headers: { "User-Agent": BROWSER_UA } });
+const gdelt = (q, from, to) => ({ name: "gdelt", url: `https://api.gdeltproject.org/api/v2/doc/doc?query=${enc(`"${q}" sourcelang:english`)}&mode=artlist&maxrecords=25&format=json&sort=hybridrel&startdatetime=${from.replace(/-/g, "")}000000&enddatetime=${to.replace(/-/g, "")}235959`, headers: { "User-Agent": "insider-data" } });
 const plain = (name, url) => ({ name, url, headers: { "User-Agent": "insider-data", Accept: "application/json" } });
 function sec(env, url) {
   if (!env.SEC_CONTACT) throw new Bad("SEC_CONTACT is not set on this Worker, so SEC data is off");
@@ -94,13 +96,13 @@ const ROUTES = {
   "/news"(p) {
     const s = need(p.get("s"), SYM, "s (symbol)"), n = p.get("n");
     const tries = [yahoo(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${enc(s)}&region=US&lang=en-US`)];
-    if (n) tries.push(google(need(n, NAME, "n (name)")));
+    if (n) tries.push(google(need(n, NAME, "n (name)")), bing(n));
     return { ttl: 10 * MIN, tries };
   },
   // Headlines around one past day, for matching a big price move to its news.
   "/news/day"(p) {
     const n = need(p.get("n"), NAME, "n (name)"), d = need(p.get("d"), DATE, "d (date)");
-    return { ttl: DAY, tries: [google(`${n} after:${shift(d, -1)} before:${shift(d, 2)}`)] };
+    return { ttl: DAY, tries: [google(`${n} after:${shift(d, -1)} before:${shift(d, 2)}`), gdelt(n, shift(d, -1), shift(d, 1))] };
   },
   // A company's SEC filing list (8-Ks with item codes, Form 4s, offerings) and basic facts.
   "/sec/company"(p, env) {
@@ -144,7 +146,8 @@ const ROUTES = {
 };
 
 // What /health asks each source, one line per source so a failing one is obvious.
-const HEALTH = [
+// (A function, not a list: a Worker's clock isn't running while it starts up, so today's date must be read per request.)
+const HEALTH = () => [
   ["Stock prices", "/chart?s=AAPL&r=5y"], ["Stock prices today", "/chart?s=AAPL&r=1d"], ["ETF prices", "/chart?s=SPY&r=5y&k=etf"],
   ["Crypto prices", "/chart?s=BTC&r=5y&k=crypto"], ["Search", "/search?q=nvidia"], ["Headlines", "/news?s=AAPL&n=Apple"],
   ["Headlines for a past day", "/news/day?n=Apple&d=" + shift(ymd(new Date()), -30)], ["Search list: stocks", "/symbols/stocks"],
@@ -216,9 +219,9 @@ async function health(env, wantsHtml) {
   const cache = cacheOf(env); let cacheWorks = false;
   if (cache) { try { const k = "https://insider-data.cache/__probe"; await cache.put(k, new Response("ok", { headers: { "cache-control": "public, max-age=60" } })); cacheWorks = Boolean(await cache.match(k)); } catch (e) {} }
   const jobs = [];
-  for (const [label, target] of HEALTH) {
+  for (const [label, target] of HEALTH()) {
     const u = new URL("https://x" + target); let spec;
-    try { spec = ROUTES[u.pathname](u.searchParams, env); } catch (e) { jobs.push(Promise.resolve({ check: label, source: "sec", ok: false, status: 0, note: e.message })); continue; }
+    try { spec = ROUTES[u.pathname](u.searchParams, env); } catch (e) { jobs.push(Promise.resolve({ check: label, source: "worker", ok: false, status: 0, note: e.message })); continue; }
     spec.tries.forEach((t, i) => jobs.push((async () => {
       const t0 = Date.now(), role = i === 0 ? "main" : "fallback";
       try { const r = await ask(t, env); if (r.body) await r.body.cancel(); return { check: label, source: t.name, role, ok: r.status === 200, status: r.status, ms: Date.now() - t0 }; }
