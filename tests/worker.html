@@ -1,0 +1,78 @@
+<!doctype html><meta charset="utf-8"><title>insider-data Worker tests</title>
+<style>body{font:14px/1.5 ui-monospace,Menlo,monospace;background:#0b0d10;color:#e8ecf1;padding:16px}.ok{color:#3ddc97}.no{color:#ff6b6b}td{padding:3px 12px 3px 0;vertical-align:top}</style>
+<h3>insider-data Worker tests <span id="sum">running…</span></h3><table id="t"></table>
+<script type="module">
+// Runs the real Worker code in this browser. Its upstream requests go through tests/dev_server.py (/__up), so they hit
+// the real Yahoo / SEC / Nasdaq / CoinGecko / Coinbase / Kraken from this computer. Start: python3 tests/dev_server.py
+import worker from "/cloudflare/insider-data.js";
+const PAGES = "https://blingblingboyy3.github.io";
+const up = (url, init = {}) => fetch("/__up?u=" + encodeURIComponent(url), { headers: { "x-up-headers": JSON.stringify(init.headers || {}) }, signal: init.signal });
+const failing = hosts => (url, init) => hosts.some(h => new URL(url).hostname.includes(h)) ? Promise.resolve(new Response("no", { status: 429 })) : up(url, init);
+function memCache() { const m = new Map(); return { async match(k) { const v = m.get(k); return v ? new Response(v.body, { headers: v.headers }) : undefined; },
+  async put(k, res) { m.set(k, { body: await res.arrayBuffer(), headers: [...res.headers] }); } }; }
+const req = (path, { origin = PAGES, method = "GET", accept } = {}) => ({ url: "https://insider-data.test" + path, method,
+  headers: { get: k => ({ origin, accept }[k.toLowerCase()] ?? null) } });
+const call = async (path, env, o) => { const bg = []; const r = await worker.fetch(req(path, o), env, { waitUntil: p => bg.push(p) }); const body = await r.arrayBuffer(); await Promise.all(bg);   // like Cloudflare: background cache writes finish
+  return new Response(r.status === 204 ? null : body, { status: r.status, headers: r.headers }); };
+const results = []; window.RESULTS = results;
+async function t(name, fn) { let ok = false, note = ""; const t0 = performance.now();
+  try { note = (await fn()) || ""; ok = true; } catch (e) { note = String(e.message || e); }
+  results.push({ name, ok, note, ms: Math.round(performance.now() - t0) });
+  document.querySelector("#t").insertAdjacentHTML("beforeend", `<tr><td class="${ok ? "ok" : "no"}">${ok ? "PASS" : "FAIL"}</td><td>${name}</td><td>${note.replace(/</g, "&lt;")}</td></tr>`); }
+const eq = (a, b, what) => { if (a !== b) throw new Error(`${what}: expected ${b}, got ${a}`); };
+const env = { FETCH: up, CACHE: memCache(), SEC_CONTACT: "" };
+
+await t("no caller address → refused", async () => eq((await call("/chart?s=AAPL", env, { origin: null })).status, 403, "status"));
+await t("another website → refused", async () => eq((await call("/chart?s=AAPL", env, { origin: "https://evil.example" })).status, 403, "status"));
+await t("localhost page → allowed", async () => eq((await call("/search?q=apple", env, { origin: "http://localhost:8765" })).status, 200, "status"));
+await t("bad symbol → 400", async () => eq((await call("/chart?s=..%2F..%2Fetc", env)).status, 400, "status"));
+await t("unknown range → 400", async () => eq((await call("/chart?s=AAPL&r=99y", env)).status, 400, "status"));
+await t("unknown endpoint → 404", async () => eq((await call("/anything", env)).status, 404, "status"));
+await t("POST → 405", async () => eq((await call("/chart?s=AAPL", env, { method: "POST" })).status, 405, "status"));
+await t("SEC data is off without SEC_CONTACT", async () => { const r = await call("/sec/company?cik=320193", env); eq(r.status, 400, "status"); return (await r.json()).error; });
+
+let aapl;
+await t("AAPL 5y daily from Yahoo", async () => { const r = await call("/chart?s=AAPL&r=5y", env); eq(r.status, 200, "status"); eq(r.headers.get("x-source"), "yahoo", "source");
+  eq(r.headers.get("access-control-allow-origin"), PAGES, "CORS"); eq(r.headers.get("x-cache"), "miss", "cache");
+  const res = (await r.json()).chart.result[0]; aapl = res.meta.regularMarketPrice; if (res.timestamp.length < 1200) throw new Error("too few days: " + res.timestamp.length);
+  return `${res.timestamp.length} days, last price $${aapl}`; });
+await t("same request again comes from cache", async () => { const r = await call("/chart?r=5y&s=AAPL", env); eq(r.headers.get("x-cache"), "hit", "cache"); eq((await r.json()).chart.result[0].meta.regularMarketPrice, aapl, "price"); });
+await t("AAPL today (5-minute bars)", async () => { const r = await call("/chart?s=AAPL&r=1d", env); eq(r.status, 200, "status"); return (await r.json()).chart.result[0].timestamp.length + " bars"; });
+await t("AAPL 5 days (15-minute bars)", async () => { const r = await call("/chart?s=AAPL&r=5d", env); eq(r.status, 200, "status"); return (await r.json()).chart.result[0].timestamp.length + " bars"; });
+await t("SPY as an ETF", async () => { const r = await call("/chart?s=SPY&r=5y&k=etf", env); eq(r.status, 200, "status"); return "$" + (await r.json()).chart.result[0].meta.regularMarketPrice; });
+for (const c of ["BTC", "ETH", "SOL", "XRP"]) await t(c + " 5y daily", async () => { const r = await call(`/chart?s=${c}&r=5y&k=crypto`, env); eq(r.status, 200, "status"); const m = (await r.json()).chart.result[0].meta; return `${m.symbol} $${m.regularMarketPrice} via ${r.headers.get("x-source")}`; });
+await t("small cap (DRD)", async () => { const r = await call("/chart?s=DRD&r=5y", env); eq(r.status, 200, "status"); return "$" + (await r.json()).chart.result[0].meta.regularMarketPrice; });
+await t("unknown ticker → clear failure, not a crash", async () => { const r = await call("/chart?s=ZZZZQQ&r=1d", env); eq(r.status, 502, "status"); return JSON.stringify((await r.json()).tried); });
+
+await t("Yahoo down → stock falls back to Nasdaq", async () => { const r = await call("/chart?s=AAPL&r=5y", { ...env, CACHE: memCache(), FETCH: failing(["yahoo"]) }); eq(r.status, 200, "status"); eq(r.headers.get("x-source"), "nasdaq", "source");
+  const rows = (await r.json()).data.tradesTable.rows; return `${rows.length} days, latest ${rows[0].date} ${rows[0].close}`; });
+await t("Yahoo down → BTC falls back to Coinbase", async () => { const r = await call("/chart?s=BTC&r=5y&k=crypto", { ...env, CACHE: memCache(), FETCH: failing(["yahoo"]) }); eq(r.headers.get("x-source"), "coinbase", "source"); const c = await r.json(); return `${c.length} candles, last close $${c[0][4]}`; });
+await t("Yahoo + Coinbase down → BTC falls back to Kraken", async () => { const r = await call("/chart?s=BTC&r=5y&k=crypto", { ...env, CACHE: memCache(), FETCH: failing(["yahoo", "coinbase"]) }); eq(r.headers.get("x-source"), "kraken", "source"); const k = Object.values((await r.json()).result)[0]; return `${k.length} candles, last close $${k[k.length - 1][4]}`; });
+await t("everything down → 502 with the list of what was tried", async () => { const r = await call("/chart?s=AAPL&r=5y", { ...env, CACHE: memCache(), FETCH: failing([""]) }); eq(r.status, 502, "status"); return JSON.stringify((await r.json()).tried); });
+await t("a failure is not cached", async () => { const e2 = { ...env, CACHE: memCache(), FETCH: failing([""]) }; await call("/search?q=apple", e2); e2.FETCH = up; eq((await call("/search?q=apple", e2)).status, 200, "status"); });
+
+await t("search 'nvid'", async () => { const r = await call("/search?q=nvid", env); eq(r.status, 200, "status"); return (await r.json()).quotes.slice(0, 3).map(q => q.symbol).join(", "); });
+await t("headlines for AAPL (Yahoo)", async () => { const r = await call("/news?s=AAPL&n=Apple", env); eq(r.status, 200, "status"); const x = new DOMParser().parseFromString(await r.text(), "text/xml"); const n = x.querySelectorAll("item").length; if (!n) throw new Error("no items"); return `${n} headlines via ${r.headers.get("x-source")}`; });
+await t("headlines fall back to Google News", async () => { const r = await call("/news?s=AAPL&n=Apple", { ...env, CACHE: memCache(), FETCH: failing(["yahoo"]) }); eq(r.headers.get("x-source"), "google-news", "source"); return new DOMParser().parseFromString(await r.text(), "text/xml").querySelectorAll("item").length + " headlines"; });
+await t("headlines for BTC-USD", async () => { const r = await call("/news?s=BTC-USD&n=Bitcoin", env); eq(r.status, 200, "status"); return new DOMParser().parseFromString(await r.text(), "text/xml").querySelectorAll("item").length + " headlines via " + r.headers.get("x-source"); });
+await t("headlines around a past day (Nov 4)", async () => { const r = await call("/news/day?n=Apple%20stock&d=2026-11-04", env); eq(r.status, 200, "status"); return new DOMParser().parseFromString(await r.text(), "text/xml").querySelectorAll("item").length + " headlines"; });
+await t("top coins list", async () => { const r = await call("/symbols/crypto", env); eq(r.status, 200, "status"); const c = await r.json(); return `${c.length} coins: ${c.slice(0, 4).map(x => x.symbol.toUpperCase()).join(", ")}…`; });
+await t("CoinGecko down → coin list falls back to CoinPaprika", async () => { const r = await call("/symbols/crypto", { ...env, CACHE: memCache(), FETCH: failing(["coingecko"]) }); eq(r.headers.get("x-source"), "coinpaprika", "source"); const c = await r.json(); return `${c.length} coins: ${c.slice(0, 4).map(x => x.symbol).join(", ")}…`; });
+await t("earnings calendar for a day", async () => { const r = await call("/earnings?d=2026-12-08", env); eq(r.status, 200, "status"); return ((await r.json()).data.rows || []).length + " companies"; });
+await t("companies holding bitcoin", async () => { const r = await call("/crypto/treasury?coin=bitcoin", env); eq(r.status, 200, "status"); const c = (await r.json()).companies; return `${c.length} companies, top: ${c[0].name} ${c[0].total_holdings}`; });
+await t("recent BTC trades at Coinbase", async () => { const r = await call("/crypto/trades?s=BTC&x=coinbase", env); eq(r.status, 200, "status"); const a = await r.json(); const big = a.reduce((m, x) => Math.max(m, x.size * x.price), 0); return `${a.length} trades, largest $${Math.round(big).toLocaleString()}`; });
+await t("recent BTC trades at Kraken", async () => { const r = await call("/crypto/trades?s=BTC&x=kraken", env); eq(r.status, 200, "status"); return Object.values((await r.json()).result)[0].length + " trades"; });
+
+// SEC: data.sec.gov and the text search answer a named client without an email; www.sec.gov (ticker list, filing documents)
+// needs the real contact, which only exists on the deployed Worker. Those two are checked by /health after deploy.
+const sec = { ...env, SEC_CONTACT: "(local test run)" };
+let form4;
+await t("SEC filing list for Apple", async () => { const r = await call("/sec/company?cik=320193", sec); eq(r.status, 200, "status"); const d = await r.json(), f = d.filings.recent;
+  const i = f.form.indexOf("4"); form4 = { adsh: f.accessionNumber[i], doc: f.primaryDocument[i].split("/").pop() };
+  const k = f.form.map((x, j) => x === "8-K" ? `${f.filingDate[j]} [${f.items[j]}]` : null).filter(Boolean).slice(0, 2); return `${d.name}: latest 8-Ks ${k.join(" · ")}; ${f.form.filter(x => x === "4").length} Form 4s; older files: ${d.filings.files.length}`; });
+await t("SEC text search: 8-Ks mentioning bitcoin", async () => { const r = await call("/sec/search?q=bitcoin%20purchased", sec); eq(r.status, 200, "status"); return (await r.json()).hits.total.value + " filings in 90 days"; });
+await t("one Form 4 document (needs the real SEC contact; expected to fail locally)", async () => { const r = await call(`/sec/doc?cik=320193&adsh=${form4.adsh}&doc=${form4.doc}`, sec); if (r.status !== 200) return "refused locally as expected: " + JSON.stringify((await r.json()).tried); return "answered: " + (await r.text()).length + " bytes"; });
+await t("/health lists every source", async () => { const r = await call("/health", sec, { origin: null }); eq(r.status, 200, "status"); const h = await r.json(); window.HEALTH = h; return `${h.checks.filter(c => c.ok).length}/${h.checks.length} answered; cache_working=${h.cache_working}; failing: ${h.checks.filter(c => !c.ok).map(c => c.source + " (" + c.check + ")").join(", ") || "none"}`; });
+await t("/health as a web page", async () => { const r = await call("/health", sec, { origin: null, accept: "text/html" }); const h = await r.text(); if (!h.includes("<table>")) throw new Error("no table"); return h.length + " bytes of HTML"; });
+document.querySelector("#sum").textContent = `${results.filter(r => r.ok).length} passed, ${results.filter(r => !r.ok).length} failed`;
+</script>
