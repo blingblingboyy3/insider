@@ -13,7 +13,7 @@ permissions:
   contents: write
   issues: write
 concurrency:
-  group: scan
+  group: scan-${{ github.ref }}      # one scan at a time per branch; a test run on another branch never holds up the live one
   cancel-in-progress: false
 jobs:
   scan:
