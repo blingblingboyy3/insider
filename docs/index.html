@@ -176,13 +176,19 @@ const fmt = {
   px(v){ return v==null?"—":"$"+Number(v).toFixed(2); },
   int(v){ return v==null?"—":Math.round(v).toLocaleString(); },
   date(s){ if(!s) return "—"; const d=new Date(s.slice(0,10)+"T00:00:00"); return d.toLocaleDateString(undefined,{month:"short",day:"numeric"}); },
-  bdays(t,f){ if(!t||!f) return null; let a=new Date(t.slice(0,10)+"T12:00:00"), b=new Date(f.slice(0,10)+"T12:00:00"); if(b<a) return null; let n=0; while(a<b){ a.setDate(a.getDate()+1); const w=a.getDay(); if(w&&w<6) n++; } return n; },
-  lag(t,f){ const n=fmt.bdays(t,f); if(n==null) return ""; const txt=n===0?"made public same day":n===1?"made public 1 day later":n<=2?`made public ${n} days later`:`made public ${n} days later · late`; return `<span class="${n>2?"warn":""}" title="Business days from the trade to the SEC filing. The deadline is 2.">${txt}</span>`; },
+  // SEC business days: weekends and US federal holidays (when EDGAR is closed) do not count toward the 2-day deadline
+  holidays(y){ if(fmt._h&&fmt._h[y]) return fmt._h[y]; const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    const nth=(m,wd,n)=>{ const d=new Date(y,m,1,12); d.setDate(1+(wd-d.getDay()+7)%7+7*(n-1)); return d; }, last=(m,wd)=>{ const d=new Date(y,m+1,0,12); d.setDate(d.getDate()-(d.getDay()-wd+7)%7); return d; },
+    obs=(m,day)=>{ const d=new Date(y,m,day,12); if(d.getDay()===6) d.setDate(day-1); if(d.getDay()===0) d.setDate(day+1); return d; };
+    const set=new Set([obs(0,1),nth(0,1,3),nth(1,1,3),last(4,1),obs(5,19),obs(6,4),nth(8,1,1),nth(9,1,2),obs(10,11),nth(10,4,4),obs(11,25)].map(iso)); (fmt._h=fmt._h||{})[y]=set; return set; },
+  bdays(t,f){ if(!t||!f) return null; let a=new Date(t.slice(0,10)+"T12:00:00"), b=new Date(f.slice(0,10)+"T12:00:00"); if(b<a) return null; let n=0; while(a<b){ a.setDate(a.getDate()+1); const w=a.getDay(), k=`${a.getFullYear()}-${String(a.getMonth()+1).padStart(2,"0")}-${String(a.getDate()).padStart(2,"0")}`; if(w&&w<6&&!fmt.holidays(a.getFullYear()).has(k)) n++; } return n; },
+  lag(t,f){ const n=fmt.bdays(t,f); if(n==null) return ""; const txt=n===0?"made public same day":n===1?"made public 1 day later":n<=2?`made public ${n} days later`:`made public ${n} days later · late`; return `<span class="${n>2?"warn":""}" title="Business days (not weekends or federal holidays) from the trade to the SEC filing. The deadline is 2.">${txt}</span>`; },
   when(iso){ if(!iso) return ""; const d=new Date(iso); return d.toLocaleDateString(undefined,{month:"short",day:"numeric"})+" · "+d.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}); },
   ago(iso){ if(!iso) return ""; const m=Math.round((Date.now()-new Date(iso))/60000); return m<2?"just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago"; },
   days(s){ return Math.round((Date.now()-new Date(s.slice(0,10)+"T00:00:00"))/86400000); }
 };
-const esc = s => String(s??"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc = s => String(s??"").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const coName = n => String(n||"").replace(/\s*\/[A-Z]{2,4}\/?\s*$/,"").trim();   // the SEC adds "/NEW", "/DE/" and the like to some company names
 const GLOSSARY = {
   "form4": ["Form 4", "The form every officer, director and 10%+ owner must file with the SEC within two business days of trading their own company's stock. The Insiders feed is built from these."],
   "open-market": ["Open-market purchase", "The insider bought shares on the exchange with their own money (SEC code P). This is the only kind of insider trade with a track record of predicting returns — awards, option exercises and tax withholding are excluded."],
@@ -193,8 +199,8 @@ const GLOSSARY = {
   "13d": ["Schedule 13D", "Filed within days of crossing 5% ownership by a holder who intends to influence the company (a board seat, a sale, buybacks). Activists file these. The passive version, 13G, is for index funds and is left out."],
   "percent": ["Percent of class", "The share of the company's stock the filer now owns, as stated in the filing."],
   "purpose": ["Stated purpose", "Item 4 of a 13D: the filer's own words on why they bought. 'Investment purposes' is boilerplate; mentions of the board, strategic alternatives or a sale are the tell."],
-  "labels": ["Strong · Notable · Weak", "Strong (65+) is the pattern with the best track record and the only one that pushes to your phone. Notable (40–64) has some of the ingredients. Weak is logged for context only."],
-  "since": ["Since alert", "How the stock has done from the close on the alert day, next to the S&P 500 over the same days. Judge it after dozens of alerts; single names are noise."],
+  "labels": ["Strong · Notable · Weak", "Strong is the pattern with the best track record and the only one that pushes to your phone: a score of 65+ for insider buying, 70+ for a 13D stake. Notable (from 40 for insider buying, 45 for a 13D) has some of the ingredients. Weak is logged for context only. An alert marked Corrected was first shown with a different score: its page says what changed."],
+  "since": ["Since alert", "How the stock has moved since the last close before the alert, next to the S&P 500 over exactly the same days. It appears once a full trading day has passed, and allows for share splits. Judge it after dozens of alerts; single names are noise."],
   "plan": ["Plan sale vs. discretionary", "A plan sale runs under a 10b5-1 schedule set up months earlier, so it says almost nothing about today's news. A discretionary sale was decided now — still usually taxes, diversification or a house, which is why Insider never alerts on sales, but a large one at a company in the news is worth knowing about."],
   "watch": ["Watchlist", "Companies whose every insider transaction is kept — buys, sales, gifts, grants, tax withholding — so a big name in the news is never silent here just because nobody bought. Alerts still come only from buys and 13D stakes."],
   "score": ["Score", "0–100, built from the parts shown in the bars. It ranks signals against each other; it is not a probability."],
@@ -203,11 +209,18 @@ function q(term){ return `<button class="q" onclick="event.stopPropagation();glo
 function gloss(term){ const g=GLOSSARY[term]; if(!g) return; sheet(`<h3>${esc(g[0])}</h3><p>${esc(g[1])}</p>`); }
 function sheet(html){ const s=document.createElement("div"); s.className="sheet"; s.innerHTML=`<div class="box">${html}</div>`; s.onclick=e=>{ if(e.target===s) s.remove(); }; document.body.appendChild(s); return s; }
 async function j(name){ try{ const r=await fetch(name+"?t="+Math.floor(Date.now()/60000),{cache:"no-store"}); if(!r.ok) throw 0; return await r.json(); }catch(e){ return null; } }
+// "scan 4 min ago" in the header. Scans run every 10 minutes: after 30 with none, say so plainly.
+function showAge(){ const s=D.summary, el=$("#upd"); if(!el) return; if(!s){ el.textContent=""; return; }
+  const mins=(Date.now()-new Date(s.updated))/60000, down=mins>30;
+  el.textContent = down ? "no scan for "+fmt.ago(s.updated).replace(" ago","")+" · scanner may be down" : "scan "+fmt.ago(s.updated);
+  el.style.color = down ? "var(--down)" : ""; }
+setInterval(showAge, 60000);
 async function load(){
   const [s,a,c,b,r,cfg,st,fl] = await Promise.all([j("data/summary.json"),j("data/alerts.json"),j("data/companies.json"),j("data/buys.json"),j("data/runs.json"),j("config.json"),j("data/stakes.json"),j("data/flows.json")]);
   D.flows=fl||[];
   D.summary=s; D.alerts=(a||[]).slice().sort((x,y)=>(y.added_at||y.date).localeCompare(x.added_at||x.date)); D.companies=c||{}; D.buys=(b||[]).slice().sort((x,y)=>y.trade_date.localeCompare(x.trade_date)); D.runs=r||[]; D.config=cfg||{}; D.stakes=(st||[]).slice().reverse();
-  $("#upd").textContent = s ? "scan " + fmt.ago(s.updated) : "";
+  D.alerts.forEach(x=>{ x.name=coName(x.name); }); Object.values(D.companies).forEach(x=>{ x.name=coName(x.name); });
+  showAge();
   const typing=document.activeElement&&document.activeElement.id==="rq";
   if(!(D._loaded&&(typing||(detail&&detail.kind==="research")))) render();
   D._loaded=true;
@@ -229,11 +242,12 @@ function headline(a){
   if(isOpt(a)) return esc(a.plain||"");
   if(isStake(a)){ const v=a.stake_value?` (~${fmt.money(a.stake_value)})`:""; return `<b>${esc(a.lead)}</b> ${a.amendment?"raised its stake to":"disclosed a"} <b class="num">${(a.percent||0).toFixed(1)}%</b> ${a.amendment?"of":"stake in"} ${esc(a.name)}${v}${a.kinds?.includes("activist")?" — a known activist":""}.`; }
   const hb=(a.buyers||[]).filter(b=>!b.fund); const span=a.first_trade&&a.last_trade&&a.first_trade!==a.last_trade?` over ${Math.max(1,Math.round((new Date(a.last_trade)-new Date(a.first_trade))/86400000))} days`:"";
-  const rank={"CEO":0,"CFO":1,"Chair":2,"President":3,"COO":4,"C-suite":5,"General Counsel":6,"VP":7,"Officer":8,"Director":9,"10% owner":10,"Insider":11};
+  const rank={"CEO":0,"CFO":1,"Chair":2,"President":3,"COO":4,"C-suite":5,"General Counsel":6,"Vice Chair":6.5,"VP":7,"Officer":8,"Director":9,"10% owner":10,"Insider":11};
   const counts={}; hb.forEach(b=>counts[b.role]=(counts[b.role]||0)+1);
   const roles=Object.keys(counts).sort((x,y)=>(rank[x]??12)-(rank[y]??12)).map(r=>counts[r]>1?`${counts[r]} ${r==="Director"?"directors":r==="VP"?"VPs":r==="Officer"?"officers":r+"s"}`:r==="Director"?"a director":r);
-  const who = a.n_insiders===1 ? `The <b>${esc(hb[0]?.role||"insider")}</b>` : `<b>${a.n_insiders} insiders</b> (${roles.slice(0,3).join(" + ")}${roles.length>3?" + more":""})`;
-  return `${who} bought <b class="num">${fmt.money(a.total_value)}</b> of ${esc(a.name)} on the open market${span}, at about <span class="num">${fmt.px(a.avg_price)}</span>.`;
+  const who = a.n_insiders===1 ? `The <b>${esc(hb[0]?.role||"insider")}</b>` : a.n_insiders ? `<b>${a.n_insiders} insiders</b> (${roles.slice(0,3).join(" + ")}${roles.length>3?" + more":""})` : `<b>A large holder</b>`;
+  const placed=(a.buyers||[]).length&&(a.buyers||[]).every(b=>b.placement);
+  return `${who} bought <b class="num">${fmt.money(a.total_value)}</b> of ${esc(a.name)} ${placed?"directly from the company in a financing":"on the open market"}${span}${a.avg_price?`, at about <span class="num">${fmt.px(a.avg_price)}</span>`:""}.`;
 }
 function lagLine(a){
   let t=null,f=null;
@@ -242,12 +256,16 @@ function lagLine(a){
   if(!t||!f) return "";
   return `<div class="sub" style="margin:4px 0 2px">Traded ${fmt.date(t)} · ${fmt.lag(t,f)}</div>`;
 }
+const vsSpy = s => s.median_vs_spy!=null ? s.median_vs_spy : s.avg_vs_spy;   // the middle alert, so one runaway stock cannot speak for all
+function revisedNote(a){ const r=a.revised; if(!r) return "";
+  const was=[r.label&&`${r.label}${r.score!=null?" "+r.score:""}`, r.n_insiders!=null&&`${r.n_insiders} insider${r.n_insiders===1?"":"s"}`, r.total_value!=null&&fmt.money(r.total_value)].filter(Boolean).join(", ");
+  return `<div class="card" style="border-color:var(--strong)"><div class="sub" style="text-transform:uppercase;letter-spacing:.6px;font-size:10.5px;color:var(--strong)">Corrected ${fmt.date(r.on)}</div><div style="font-size:13.5px;line-height:1.5;margin-top:4px">First shown as ${esc(was)}. ${esc(r.why||"The filings were read again: people who file one form together are now counted as one buyer, and prices that cannot be right are left out.")}</div></div>`; }
 function card(a){
   const c=a.ctx||{}, p=a.perf||{};
   const perf = (p.ret!=null && p.days>=1) ? `<span class="perf">since alert <b class="${p.ret>=0?"up":"down"}">${fmt.pct(p.ret,1)}</b>${p.spy!=null?`<span style="color:var(--ink3)">S&amp;P ${fmt.pct(p.spy,1)}</span>`:""}</span>` : "";
   const facts = `${c.market_cap?`<span><b>${fmt.money(c.market_cap)}</b> cap</span>`:""}${c.price?`<span>now <b>${fmt.px(c.price)}</b></span>`:""}${c.off_high!=null?`<span><b>${fmt.pct(c.off_high)}</b> vs 52w high</span>`:""}${isStake(a)?`<span>${a.amendment?"amendment":"new 13D"}</span>`:(c.industry?`<span>${esc(c.industry)}</span>`:"")}`;
   return `<div class="card tap" data-alert="${esc(a.id)}">
-    <div class="row">${ring(a.score,a.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="tk">${esc(a.ticker||"—")}</span><span class="kind ${KIND_CLASS(a)}">${KIND_LABEL(a)}</span><span class="pill ${a.label}">${a.label}</span>${isOpt(a)?lean(a.dir):""}</div><div class="nm">${esc(a.name)}</div></div><div class="num" style="color:var(--ink3);font-size:12px;text-align:right;white-space:nowrap" title="When this alert was added to Insider">${a.added_at?fmt.when(a.added_at):fmt.date(a.date)}</div></div>
+    <div class="row">${ring(a.score,a.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:6px 8px;flex-wrap:wrap"><span class="tk">${esc(a.ticker||"—")}</span><span class="kind ${KIND_CLASS(a)}">${KIND_LABEL(a)}</span><span class="pill ${a.label}">${a.label}</span>${a.revised?`<span class="pill Weak">corrected</span>`:""}${isOpt(a)?lean(a.dir):""}</div><div class="nm">${esc(a.name)}</div></div><div class="num" style="color:var(--ink3);font-size:12px;text-align:right;white-space:nowrap;align-self:flex-start;padding-top:3px" title="When this alert was added to Insider">${a.added_at?fmt.when(a.added_at):fmt.date(a.date)}</div></div>
     <div class="lead">${headline(a)}</div>${isOpt(a)?whyList((a.why||[]).slice(0,2)):""}
     ${lagLine(a)}
     <div class="facts">${facts}</div>
@@ -264,12 +282,12 @@ function home(){
     <div class="stat"><div class="v strong">${s.strong_30d}</div><div class="k">Strong · 30d</div></div>
     <div class="stat"><div class="v">${s.stakes_30d??0}</div><div class="k">13D · 30d</div></div>
     <div class="stat"><div class="v">${fmt.int(s.buys_30d)}</div><div class="k">Buys read</div></div>
-    <div class="stat"><div class="v ${s.avg_vs_spy==null?"":s.avg_vs_spy>=0?"up":"down"}">${s.avg_vs_spy==null?"—":fmt.pct(s.avg_vs_spy,1)}</div><div class="k">vs S&amp;P${s.n_perf?` · ${s.n_perf}`:""}</div></div></div>
+    <div class="stat"><div class="v ${vsSpy(s)==null?"":vsSpy(s)>=0?"up":"down"}">${vsSpy(s)==null?"—":fmt.pct(vsSpy(s),1)}</div><div class="k">vs S&amp;P${s.n_perf?` · ${s.n_perf}`:""}</div></div></div>
     ${!standalone()&&isIOS()?`<div class="card" style="border-color:rgba(255,181,71,.4)"><b>Add Insider to your Home Screen</b><div class="hint" style="margin-top:4px">Tap Share → <b>Add to Home Screen</b>, then open it from there and turn on notifications in Settings. iPhone only sends push to home-screen apps.</div></div>`:""}
     ${("Notification" in window) && Notification.permission!=="granted" && standalone() ? `<div class="card"><b>Notifications are off</b><div class="hint" style="margin:4px 0 10px">Turn them on to get Strong signals on your lock screen.</div><button class="btn" onclick="go('settings')">Set up notifications</button></div>`:""}
     <h2>This week ${q("labels")}</h2><div class="seg"><button class="${hmode==="newest"?"on":""}" onclick="D._hmode='newest';try{localStorage.setItem('insider.hmode','newest')}catch(e){};render()">Newest</button><button class="${hmode==="strongest"?"on":""}" onclick="D._hmode='strongest';try{localStorage.setItem('insider.hmode','strongest')}catch(e){};render()">Strongest</button></div>${week.length?week.slice(0,15).map(card).join(""):`<div class="empty">Nothing Strong or Notable in the last 7 days. Quiet weeks are normal.</div>`}
     ${week.length<3&&strong.length?`<h2>Most recent Strong</h2>${strong.map(card).join("")}`:""}
-    ${s.n_perf?`<h2>Track record ${q("since")}</h2><div class="card"><div class="kv"><div><div class="k">Alerts aged 30d+</div><div class="v">${s.n_perf}</div></div><div><div class="k">Beat the S&amp;P</div><div class="v">${fmt.pct(s.hit_rate)}</div></div><div><div class="k">Avg return</div><div class="v ${s.avg_ret>=0?"ok":"warn"}">${fmt.pct(s.avg_ret,1)}</div></div><div><div class="k">Avg vs S&amp;P</div><div class="v ${s.avg_vs_spy>=0?"ok":"warn"}">${fmt.pct(s.avg_vs_spy,1)}</div></div></div></div>`:""}`;
+    ${s.n_perf?`<h2>Track record ${q("since")}</h2><div class="card"><div class="kv"><div><div class="k">Alerts aged ${s.perf_min_days||30}d+</div><div class="v">${s.n_perf}</div></div><div><div class="k">Beat the S&amp;P</div><div class="v">${fmt.pct(s.hit_rate)}</div></div><div><div class="k">Typical vs S&amp;P</div><div class="v ${vsSpy(s)>=0?"ok":"warn"}">${fmt.pct(vsSpy(s),1)}</div></div><div><div class="k">Average vs S&amp;P</div><div class="v ${s.avg_vs_spy>=0?"ok":"warn"}">${fmt.pct(s.avg_vs_spy,1)}</div></div></div></div>`:""}`;
 }
 function insiders(){
   const mode=D._imode||"signals"; const f=D._f||"all";
@@ -482,9 +500,15 @@ function researchView(item){
 }
 function activity(){
   const b=D.buys.slice(0,150);
-  return `${b.length?b.map(x=>x.plain?`<div class="card tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}" style="padding:11px 13px;margin-bottom:8px"><div class="row" style="gap:8px"><span class="tk" style="font-size:14px">${esc(x.company.ticker||x.company.name)}</span><span style="flex:1"></span><span class="num" style="color:var(--ink3);font-size:11.5px">${fmt.date(x.trade_date)}</span></div><div style="font-size:13.5px;line-height:1.5;margin-top:5px">${esc(x.plain)}</div><div class="sub" style="margin-top:6px">${esc(x.owner.name)} · ${fmt.lag(x.trade_date,x.filed)}</div></div>`:`<div class="buy tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}"><div><span class="tk">${esc(x.company.ticker||x.company.name)}</span> <span class="who">${esc(x.owner.name)} · ${esc(x.owner.title||roleOf(x.owner))}${x.plan_10b5_1?" · 10b5-1 plan":""}${x.direct===false?" · indirect":""}</span></div><div class="amt">${fmt.money(x.value)}</div><div class="who">${fmt.int(x.shares)} sh @ ${fmt.px(x.price)} → owns ${fmt.int(x.owned_after)}</div><div class="d">${fmt.date(x.trade_date)}<div class="sub">${fmt.lag(x.trade_date,x.filed)}</div></div></div>`).join(""):`<div class="empty">No buys read yet.</div>`}`;
+  return `${b.length?b.map(x=>x.plain?`<div class="card tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}" style="padding:11px 13px;margin-bottom:8px"><div class="row" style="gap:8px"><span class="tk" style="font-size:14px">${esc(x.company.ticker||x.company.name)}</span><span style="flex:1"></span><span class="num" style="color:var(--ink3);font-size:11.5px">${fmt.date(x.trade_date)}</span></div><div style="font-size:13.5px;line-height:1.5;margin-top:5px">${esc(x.plain)}</div><div class="sub" style="margin-top:6px">${esc(x.owner.name)}${x.co_owners&&x.co_owners.length?` <span title="${esc(x.co_owners.map(c=>c.name).join(", "))}">+ ${x.co_owners.length} filing jointly</span>`:""} · ${fmt.lag(x.trade_date,x.filed)}${x.date_fixed?` · date corrected (the filing says ${fmt.date(x.date_fixed)}, after it was filed)`:""}</div></div>`:`<div class="buy tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}"><div><span class="tk">${esc(x.company.ticker||x.company.name)}</span> <span class="who">${esc(x.owner.name)} · ${esc(x.owner.title||roleOf(x.owner))}${x.plan_10b5_1?" · 10b5-1 plan":""}${x.direct===false?" · indirect":""}</span></div><div class="amt">${fmt.money(x.value)}</div><div class="who">${fmt.int(x.shares)} sh @ ${fmt.px(x.price)} → owns ${fmt.int(x.owned_after)}</div><div class="d">${fmt.date(x.trade_date)}<div class="sub">${fmt.lag(x.trade_date,x.filed)}</div></div></div>`).join(""):`<div class="empty">No buys read yet.</div>`}`;
 }
-function roleOf(o){ const t=(o.title||"").toLowerCase(); if(o.officer||t){ if(/chief exec|\bceo\b/.test(t)) return "CEO"; if(/chief fin|\bcfo\b/.test(t)) return "CFO"; if(/chief oper|\bcoo\b/.test(t)) return "COO"; if(/president/.test(t)) return "President"; if(/chair/.test(t)) return "Chair"; if(/chief/.test(t)) return "C-suite"; if(/vice|\bvp\b|\bevp\b|\bsvp\b/.test(t)) return "VP"; return "Officer"; } if(o.director) return "Director"; if(o.ten_percent) return "10% owner"; return "Insider"; }
+// mirrors role_of in scanner/edgar.py: "Vice President" is not the President, "Vice Chair" is not the Chair, a former CEO is not the CEO
+function roleOf(o){ let t=(o.title||"").toLowerCase().replace(/\s+/g," ").replace(/\b(?:former|retired|ex[\s-])[^,;/&]*/g," ");
+  const VP=/(?:(?:senior|sr\.?|executive|exec\.?|first|assistant|group)\s+)*vice[\s-]*president|vicepresident|\b[aes]?vp\b/g, VC=/vice[\s-]*chair(?:man|woman|person)?/g;
+  if(o.officer||(t.trim()&&!o.ten_percent&&!o.director)){ const rest=t.replace(VP," ").replace(VC," ");
+    for(const [re,lab] of [[/chief exec|\bceo\b/,"CEO"],[/chief fin|\bcfo\b/,"CFO"],[/chair/,"Chair"],[/president/,"President"],[/chief oper|\bcoo\b/,"COO"],[/general counsel|chief legal/,"General Counsel"],[/chief/,"C-suite"]]) if(re.test(rest)) return lab;
+    if(t.search(VC)>=0) return "Vice Chair"; if(t.search(VP)>=0) return "VP"; return "Officer"; }
+  if(o.director) return "Director"; if(o.ten_percent) return "10% owner"; return "Insider"; }
 function settings(){
   const perm = ("Notification" in window) ? Notification.permission : "unsupported";
   const last = D.summary && D.summary.last_run;
@@ -517,10 +541,10 @@ function insiderCard(b,i){
   const trades=(b.trades||[]).map(t=>`<tr><td><div>${fmt.date(t.date)}</div><div class="sub">${esc(t.type)}${t.plan?" · 10b5-1":""}${t.direct?"":" · indirect"}</div>${t.filed?`<div class="sub">${fmt.lag(t.date,t.filed)}</div>`:""}</td><td class="n">${fmt.int(t.shares)}<div class="sub">@ ${fmt.px(t.price)}</div></td><td class="n"><b>${fmt.money(t.value)}</b></td></tr>${t.notes?`<tr><td colspan="3" class="note">${esc(t.notes)}</td></tr>`:""}`).join("");
   const also=(b.also||[]).map(e=>`<div class="also"><span>${fmt.date(e.date)}</span><span>${esc(e.type)}${e.derivative&&e.exercise_price?` · strike ${fmt.px(e.exercise_price)}`:""}${e.expires?` · exp ${fmt.date(e.expires)}`:""}</span><span class="num">${fmt.int(e.shares)}${e.price?` @ ${fmt.px(e.price)}`:""}</span></div>`).join("");
   const tl=h?.timeline?.map(t=>`<div class="also"><span>${fmt.date(t.date)}</span><span class="${t.ad==="A"?"ok":t.ad==="D"?"warn":""}">${esc(t.type)}</span><span class="num">${fmt.int(t.shares)}${t.price?` @ ${fmt.px(t.price)}`:""}</span></div>`).join("")||"";
-  const key=esc(b.name).replace(/'/g,"\\'");
+  const key=esc(String(b.name).replace(/\\/g,"\\\\").replace(/'/g,"\\'"));
   return `<div class="card ins ${open?"open":""}">
     <div class="row" style="align-items:flex-start" onclick="D._open=D._open||{};D._open['${key}']=!${!!open};render()">
-      <div style="flex:1;min-width:0"><div class="nm2">${esc(b.name)}</div><div class="sub">${esc(flags)}</div></div>
+      <div style="flex:1;min-width:0"><div class="nm2">${esc(b.name)}</div><div class="sub">${esc(flags)}</div>${b.with&&b.with.length?`<div class="sub">Filed jointly with ${esc(b.with.slice(0,3).join(", "))}${b.with.length>3?` and ${b.with.length-3} more`:""}: one buyer, counted once</div>`:""}</div>
       <div style="text-align:right"><div class="num" style="font-size:17px;font-weight:600">${fmt.money(b.value)}</div><div class="sub">${b.buys} trade${b.buys===1?"":"s"} · avg ${fmt.px(b.avg_price)}</div></div></div>
     <div class="kv" style="margin-top:10px;grid-template-columns:1fr 1fr 1fr"><div><div class="k">Owns now</div><div class="v" style="font-size:13px">${fmt.int(b.owned_after)}</div></div><div><div class="k">Of company</div><div class="v" style="font-size:13px">${b.pct_company==null?"—":(b.pct_company*100).toFixed(b.pct_company<0.01?2:1)+"%"}</div></div><div><div class="k">Stake grew ${q("stake")}</div><div class="v ok" style="font-size:13px">${b.stake_increase==null?"new":fmt.pct(b.stake_increase)}</div></div></div>
     <div class="sub" style="margin-top:6px">${hold} ${q("indirect")}${b.plan?` · bought under a 10b5-1 plan ${q("10b5-1")}`:""}</div>
@@ -544,12 +568,13 @@ function detailView(a, isCompany){
   const c=a.ctx||{}, sc=isCompany?a.score:a, p=a.perf||{};
   const stake=isStake(a);
   const filings=(a.filings||[]).slice(0,8).map(x=>`<a href="https://www.sec.gov/Archives/edgar/data/${esc(a.cik)}/${esc(String(x).replace(/-/g,""))}/" target="_blank" rel="noopener">${esc(x)} ↗</a>`).join("");
-  const perfCard = p.ret!=null?`<div class="card"><div class="row"><div style="flex:1"><div class="sub" style="text-transform:uppercase;letter-spacing:.6px;font-size:10.5px">Since alert · ${p.days} days ${q("since")}</div><div class="num ${p.ret>=0?"ok":"warn"}" style="font-size:22px">${fmt.pct(p.ret,1)}</div></div><div style="text-align:right"><div class="sub" style="text-transform:uppercase;letter-spacing:.6px;font-size:10.5px">S&amp;P same period</div><div class="num" style="font-size:22px">${fmt.pct(p.spy,1)}</div></div></div></div>`:"";
+  const perfCard = (p.ret!=null&&p.days>=1)?`<div class="card"><div class="row"><div style="flex:1"><div class="sub" style="text-transform:uppercase;letter-spacing:.6px;font-size:10.5px">Since alert · ${p.days} days ${q("since")}</div><div class="num ${p.ret>=0?"ok":"warn"}" style="font-size:22px">${fmt.pct(p.ret,1)}</div></div><div style="text-align:right"><div class="sub" style="text-transform:uppercase;letter-spacing:.6px;font-size:10.5px">S&amp;P same period</div><div class="num" style="font-size:22px">${fmt.pct(p.spy,1)}</div></div></div></div>`:"";
   const sl = a.sells_90d || sc.sells_90d;
   const top = `<div class="detail"><button class="back" onclick="detail=null;render()">‹ Back</button>
     <div class="hd">${ring(sc.score,sc.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="tk">${esc(a.ticker||"—")}</span><span class="kind ${KIND_CLASS(a)}">${KIND_LABEL(a)}</span><span class="pill ${sc.label}">${sc.label}</span></div><div class="nm">${esc(a.name)}</div></div></div>
     ${!isCompany&&a.added_at?`<div class="sub" style="margin:-4px 0 10px">Added to Insider ${esc(fmt.when(a.added_at))} (${fmt.ago(a.added_at)})</div>`:""}
-    ${spark(a.spark, isCompany?null:a.date)}`;
+    ${spark(a.spark, isCompany?null:a.date)}${isCompany?"":revisedNote(a)}
+    <div class="sub" style="margin:2px 0 8px">Information, not advice.</div>`;
   if(isOpt(a)){
     const t=a.trade||{};
     return top + `
@@ -569,7 +594,7 @@ function detailView(a, isCompany){
       ${(a.filers||[]).length>1?`<div class="chips">${a.filers.map(f=>`<span class="chip"><b>${esc(f.name)}</b>${f.percent?` ${f.percent.toFixed(1)}%`:""}</span>`).join("")}</div>`:""}
       ${a.purpose?`<div class="sec">Stated purpose ${q("purpose")}</div><div class="quote">“${esc(a.purpose.slice(0,700))}${a.purpose.length>700?"…":""}”</div>`:""}</div>
     ${perfCard}
-    <h2>Why it scores ${sc.score} ${q("score")}</h2>${scoreCard(sc,{who:35,stake:20,fresh:15,purpose:15,cap:10},{who:"Who filed",stake:"Stake size",fresh:"New vs amended",purpose:"Stated purpose",cap:"Company size"})}
+    <h2>Why it scores ${sc.score} ${q("score")}</h2>${scoreCard(sc,{who:35,stake:20,fresh:15,purpose:15,how:30,cap:10},{who:"Who filed",stake:"Stake size",fresh:"New vs amended",purpose:"Stated purpose",how:"How the shares were acquired",cap:"Company size"})}
     <h2>The read</h2><div class="card"><div class="take ${sc.label}"><b>${esc(sc.take?.headline||"")}</b><p>${esc(sc.take?.body||"")}</p></div><div class="facts" style="margin-top:10px"><span>Horizon <b>${esc(sc.take?.horizon||"6–18 months")}</b></span></div></div>
     <h2>The company</h2><div class="card">${companyCard(a)}</div>
     ${filings?`<h2>Filings</h2><div class="card links" style="padding-top:8px">${filings}</div>`:""}
@@ -584,7 +609,7 @@ function detailView(a, isCompany){
     <h2>The read</h2><div class="card"><div class="take ${sc.label}"><b>${esc(sc.take?.headline||"")}</b><p>${esc(sc.take?.body||"")}</p></div><div class="facts" style="margin-top:10px"><span>Horizon <b>${esc(sc.take?.horizon||"6–12 months")}</b></span><span>Studied edge <b>${esc(sc.take?.studied_edge||"")}</b></span></div></div>
     <h2>Who bought — tap a name</h2>${(sc.buyers||[]).map((b,i)=>insiderCard(b,i)).join("")}
     <h2>The company</h2><div class="card">${companyCard(a)}</div>
-    ${sl?`<h2>Selling on the other side · 90 days</h2><div class="card">${sl.n?`<div class="lead" style="margin-top:0">${sl.n} open-market sale${sl.n===1?"":"s"} totalling <b class="num">${fmt.money(sl.value)}</b></div><div class="chips">${sl.sellers.map(w=>`<span class="chip"><b>${esc(w.role)}</b> ${esc(w.name)} · ${fmt.money(w.value)} · ${fmt.date(w.last)}</span>`).join("")}</div>`:`<div class="hint">No insider sales on file in the last 90 days — the buying isn't being offset by anyone heading for the exit.</div>`}</div>`:""}
+    ${sl?`<h2>Selling on the other side · 90 days</h2><div class="card">${sl.n?`<div class="lead" style="margin-top:0">${sl.n} open-market sale${sl.n===1?"":"s"} totalling <b class="num">${fmt.money(sl.value)}</b></div><div class="chips">${sl.sellers.map(w=>`<span class="chip"><b>${esc(w.role)}</b> ${esc(w.name)} · ${fmt.money(w.value)} · ${fmt.date(w.last)}</span>`).join("")}</div>`:`<div class="hint">No open-market insider sales recorded here in the last 90 days.</div>`}</div>`:""}
     ${filings?`<h2>Filings</h2><div class="card links" style="padding-top:8px">${filings}</div>`:""}
     <div class="disc">Information, not a recommendation. Form 4 data is self-reported and occasionally amended.</div></div>`;
 }
@@ -639,7 +664,10 @@ async function subscribe(){
 }
 async function testPush(){ const reg=await navigator.serviceWorker.ready; reg.showNotification("ITG · Strong insider buying · $1.2M", {body:"5 insiders: CEO, CFO, 3 directors · now $4.10 · 65% off high · score 100", icon:"icons/icon-192.png", badge:"icons/badge-96.png", tag:"insider-test"}); }
 if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
-if(location.hash.length>1){ const tk=location.hash.slice(1); tab="home"; load().then(()=>{ const a=D.alerts.find(x=>x.ticker===tk); if(a){detail={kind:"alert",id:a.id};render();} }); } else load();
+// a tapped notification opens "#TICKER": show that company's newest alert, whether the app was closed or already open
+function openHash(){ const tk=decodeURIComponent(location.hash.slice(1)); if(!tk) return; const a=D.alerts.find(x=>x.ticker===tk); if(a){ tab="home"; detail={kind:"alert",id:a.id}; render(); } history.replaceState(null,"",location.pathname+location.search); }
+load().then(openHash);
+addEventListener("hashchange",()=>load().then(openHash));
 document.addEventListener("visibilitychange",()=>{ if(!document.hidden) load(); });
 </script>
 </body>

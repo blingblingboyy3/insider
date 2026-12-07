@@ -351,6 +351,13 @@ def parse_form4(xml_bytes, adsh="", filed=""):
             r["placement"] = True
         if r["code"] == "S" and OFFERING_RE.search(r["notes"]):
             r["offering"] = True
+    # a swap opened on a form that also closes swaps of about the same size is an old position renewed, not a new one
+    swaps = [r for r in recs if r.get("derivative") and "swap" in r["security"].lower()]
+    opens = [r for r in swaps if r["code"] == "P" or r["ad"] == "A"]
+    shut = sum(r["shares"] for r in swaps if r not in opens)
+    if opens and shut >= 0.9 * sum(r["shares"] for r in opens):
+        for r in opens:
+            r["roll"] = True
     return recs
 
 

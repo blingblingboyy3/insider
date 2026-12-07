@@ -205,13 +205,13 @@ def take_for(label, n, role, ctx):
         if ctx.get("off_high") is not None and ctx["off_high"] <= -0.15:
             head += " into a drawdown"
         head += "."
-        body = ("Studies of this setup show modest average outperformance over the following 6–12 months, with wide dispersion — most names drift, "
-                "a few carry the result. People who use it treat each alert as one position in a basket of many, sized small, held for months, "
-                "and never as a reason to buy options or go all-in.")
+        body = ("Studies of this setup show modest average outperformance over the following 6–12 months, with wide dispersion: most names drift "
+                "and a few carry the result. The research finding is about many such signals taken together over months; it says little about "
+                "any one stock, and nothing about the next few days.")
     elif label == "Notable":
         head = "Worth a look, not a conviction signal."
         body = ("One or two of the ingredients are here, but not the full cluster. Historically these do slightly better than average; "
-                "the usual approach is to watch for more insiders to follow within the month before acting.")
+                "more insiders buying within the month is what has turned this into the stronger pattern.")
     else:
         head = "Logged for context only."
         body = "Insider buying without the supporting factors (cluster, senior role, meaningful size) has not shown a reliable edge."

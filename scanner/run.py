@@ -182,6 +182,92 @@ def new_id(alerts, base):
     return out
 
 
+def keep_flow(e, watch):
+    """Does this transaction belong in flows: a watchlist company, a $1M+ open-market sale, or a $100K+ options/swap bet."""
+    tick = (e["company"].get("ticker") or "").upper()
+    ex = explain.explain(e)
+    return tick in watch or (edgar.is_open_market_sale(e) and e["value"] >= BIG_SALE and not ex.get("suspect")) or (ex["bet"] and e.get("derivative") and e["value"] >= BET_KEEP)
+
+
+def reparse(buys, flows, events, watch, log, t0):
+    """Read every stored filing again with the current reader, so fixes to the reader reach what is already on file
+    (joint filers, missing rows, plan and offering flags, holdings in other accounts). A filing that cannot be fetched
+    keeps its old rows."""
+    src = {}
+    for name, rows in (("buys", buys), ("flows", flows), ("events", events)):
+        for r in rows:
+            src.setdefault(r["adsh"], {"cik": r["company"]["cik"], "filed": r.get("filed", ""), "in": set()})["in"].add(name)
+    fresh, streak = {}, 0
+    for adsh, f in sorted(src.items(), key=lambda kv: kv[1]["filed"], reverse=True):
+        if time.time() - t0 > TIME_BUDGET - 240 or streak >= 10:
+            break
+        try:
+            fresh[adsh] = edgar.parse_form4(edgar.filing_xml({"cik": f["cik"], "adsh": adsh, "file": ""}), adsh=adsh, filed=f["filed"])
+            streak = 0
+        except Exception as e:  # noqa: BLE001
+            streak += 1
+            log["errors"] += 1
+            print("reparse skip", adsh, e)
+    log["reparsed"] = f"{len(fresh)} of {len(src)}"
+    print("reparsed", log["reparsed"], "filings")
+
+    def rebuilt(rows, name, want):
+        out = [r for r in rows if r["adsh"] not in fresh]
+        for adsh, recs in fresh.items():
+            if name in src[adsh]["in"] or name == "buys":
+                for r in recs:
+                    if want(r):
+                        c = compact(r)
+                        if name == "flows":
+                            c["label"] = edgar.describe(r)
+                        out.append(c)
+        return out
+    return (rebuilt(buys, "buys", edgar.is_open_market_buy), rebuilt(flows, "flows", lambda r: keep_flow(r, watch)),
+            rebuilt(events, "events", lambda r: not edgar.is_open_market_buy(r)))
+
+
+def recheck(alerts, groups, flows, events, log):
+    """Score past alerts again from the corrected rows, as of the day each was raised. One that changes keeps a note of
+    what it said before (`revised`) so the page can show it was corrected, never silently rewritten."""
+    changed = 0
+    for a in alerts:
+        was = {"label": a["label"], "score": a["score"]}
+        if a.get("kind") == "option":
+            t = a.get("trade") or {}
+            row = next((f for f in flows if f["adsh"] == t.get("adsh") and f["shares"] == t.get("shares") and f.get("security") == t.get("security")), None)
+            if row and row.get("roll") and a["label"] != "Weak":
+                a.update(label="Weak", dir="neutral", plain=row["plain"], why=row["why"], reasons=row["why"], take=row["plain"], trade=row,
+                         revised=dict(was, on=log["at"][:10], why="The same filing closes a swap of the same size: an existing position renewed, not a new one"))
+                changed += 1
+            continue
+        if a.get("kind"):
+            continue
+        day = date.fromisoformat(a["date"])
+        grp = [b for b in groups.get(a["key"], []) if b.get("filed", "") <= a["date"]]
+        try:
+            sc = score.score_company(grp, dict(a.get("ctx") or {}), day) if grp else None
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            sc = None
+        if not sc:
+            continue
+        was.update(n_insiders=a.get("n_insiders"), total_value=a.get("total_value"))
+        old_hist = {b["name"]: b["history"] for b in a.get("buyers") or [] if b.get("history")}
+        buyers = detail.buyers(sc["buyers"], grp, events, a.get("ctx") or {})
+        for b in buyers:
+            if b["name"] in old_hist:
+                b["history"] = old_hist[b["name"]]
+        a.update(label=sc["label"], score=sc["score"], reasons=sc["reasons"], points=sc["points"], buyers=buyers, n_insiders=sc["n_insiders"],
+                 total_value=sc["total_value"], avg_price=sc["avg_price"], first_trade=sc["first_trade"], last_trade=sc["last_trade"], take=sc["take"])
+        if (was["label"], was["score"]) != (a["label"], a["score"]) or was["n_insiders"] != a["n_insiders"] or abs((was["total_value"] or 0) - a["total_value"]) > 1:
+            first = (a.get("revised") or {})
+            a["revised"] = {"on": log["at"][:10], "label": first.get("label", was["label"]), "score": first.get("score", was["score"]),
+                            "n_insiders": first.get("n_insiders", was["n_insiders"]), "total_value": first.get("total_value", was["total_value"])}
+            changed += 1
+    log["rechecked"] = changed
+    print("recheck: alerts changed:", changed)
+
+
 def tkey(b):
     if b.get("row"):
         return (b["adsh"], b["row"])                      # its place in the filing: two look-alike rows stay two rows
@@ -196,6 +282,8 @@ def main():
     ap.add_argument("--no-market", action="store_true", help="skip price/market-cap lookups (tests)")
     ap.add_argument("--rescore", action="store_true", help="re-score every company on file (after a scoring change)")
     ap.add_argument("--backfill", action="store_true", help="fill trade detail and insider histories into existing alerts")
+    ap.add_argument("--reparse", action="store_true", help="read every stored filing again with the current reader (after a reader fix)")
+    ap.add_argument("--recheck", action="store_true", help="score past insider/options alerts again and mark the ones that change")
     args = ap.parse_args()
     t0 = time.time()
     today = datetime.now(timezone.utc).date()
@@ -281,27 +369,17 @@ def main():
     for f in flows:
         if "plain" not in f:
             explain.annotate(f)
+    if args.reparse and not args.fixtures:
+        buys, flows, events = reparse(buys, flows, events, watch, log, t0)
+        buys = [explain.annotate(b) if "plain" not in b else b for b in edgar.collapse(b for b in buys if b["trade_date"] >= cutoff)]
     have_f = {tkey(e) for e in flows}
     new_bets = []
-    # a swap opened in a filing that also closes swaps of about the same size is a renewal, not a new position
-    closed = {}
-    for e in new_events:
-        if e.get("derivative") and explain.instrument(e)["kind"] == "swap" and not (e.get("code") == "P" or e.get("ad") == "A"):
-            closed[e["adsh"]] = closed.get(e["adsh"], 0) + e["shares"]
-    opened = {}
-    for e in new_events:
-        if e.get("derivative") and explain.instrument(e)["kind"] == "swap" and (e.get("code") == "P" or e.get("ad") == "A"):
-            opened[e["adsh"]] = opened.get(e["adsh"], 0) + e["shares"]
-    for e in new_events:
-        if e.get("derivative") and e["adsh"] in opened and closed.get(e["adsh"], 0) >= 0.9 * opened[e["adsh"]] and explain.instrument(e)["kind"] == "swap":
-            e["roll"] = True
     for e in new_events + new_buys:
         tick = (e["company"].get("ticker") or "").upper()
         ex = explain.explain(e)
         if ex["bet"] and e.get("derivative") and e["value"] >= BET_ALERT:
             new_bets.append(dict(compact(e)))
-        keep = tick in watch or (edgar.is_open_market_sale(e) and e["value"] >= BIG_SALE and not ex.get("suspect")) or (ex["bet"] and e.get("derivative") and e["value"] >= BET_KEEP)
-        if keep and tkey(e) not in have_f:
+        if keep_flow(e, watch) and tkey(e) not in have_f:
             c = compact(e)
             c["label"] = edgar.describe(e)
             c["watch"] = tick in watch
@@ -485,6 +563,19 @@ def main():
                 log["alerts"].append(f"13D {comp['ticker'] or comp['name'][:12]} {sc['label']} {sc['score']}")
         stakes = [x for x in stakes if x["filed"] >= (today - timedelta(days=KEEP_ALERTS_DAYS)).isoformat()]
 
+    if args.reparse and not args.fixtures:
+        # stakes that read as under 5% (a 13D means 5%+): read the filing again, now that group totals are understood
+        for rec in [r for r in stakes if (r.get("percent") or 0) < 5][:60]:
+            try:
+                doc = bigmoney.filing_doc({"cik": (rec.get("company") or {}).get("cik") or rec["adsh"][:10].lstrip("0"), "adsh": rec["adsh"], "file": ""})
+                again = bigmoney.parse_13d(doc, adsh=rec["adsh"], filed=rec["filed"], form=rec.get("form", ""))
+                if again["percent"] and again["filers"]:
+                    rec.update({k: again[k] for k in ("percent", "shares", "filers") if again.get(k)})
+                    if again.get("group"):
+                        rec["group"] = again["group"]
+            except Exception as e:  # noqa: BLE001
+                print("13D reparse skip", rec["adsh"], e)
+
     if args.rescore:
         # re-score stored 13D filings under current rules and rebuild their alerts
         added13 = {a["id"]: a.get("added_at") for a in alerts if a.get("kind") == "13d"}
@@ -496,8 +587,8 @@ def main():
             rec["score"] = sc
             if sc["label"] in ("Strong", "Notable"):
                 norm = lambda n: re.sub(r"[^a-z0-9]", "", (n or "").lower())
-                prev13 = next((a for a in reversed(alerts) if a.get("kind") == "13d" and a["cik"] == comp.get("cik") and norm(a.get("lead")) == norm(sc["lead"])), None)
-                if prev13 and (date.fromisoformat(rec["filed"]) - date.fromisoformat(prev13["date"])).days < REALERT_GAP_DAYS and sc["score"] < prev13["score"] + 15:
+                prev13 = next((a for a in reversed(alerts) if a.get("kind") == "13d" and a["cik"] == comp.get("cik")), None)
+                if not may_alert(prev13, sc["score"], sc["label"], date.fromisoformat(rec["filed"])):
                     continue
                 alerts.append({"id": f"13d-{rec['adsh']}", "kind": "13d", "key": comp.get("ticker") or ("cik" + comp.get("cik", "")), "ticker": comp.get("ticker", ""), "name": comp.get("name", ""), "cik": comp.get("cik", ""),
                                "date": rec["filed"], "label": sc["label"], "score": sc["score"], "reasons": sc["reasons"], "points": sc["points"], "take": sc["take"],
@@ -506,6 +597,9 @@ def main():
                                "ctx": rec["ctx"], "price_at_alert": rec["ctx"].get("price"), "perf": {}, "spark": rec.get("spark", []), "filings": [rec["adsh"]],
                                "added_at": added13.get(f"13d-{rec['adsh']}") or log["at"]})
         alerts.sort(key=lambda a: a["date"])
+
+    if args.recheck:
+        recheck(alerts, groups, flows, events, log)
 
     if args.backfill:
         for a in alerts:

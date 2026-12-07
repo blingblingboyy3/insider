@@ -266,7 +266,7 @@ def score_13d(rec, ctx, prior=None):
         label = "Weak" if label == "Notable" else label
         reasons.append("Stake unchanged or lower than last filing")
     take = {"Strong": ("An activist-style stake. Historically the stock gains several percent on the disclosure and the holder pushes for change over the following 6–18 months — a board seat, a sale, buybacks. "
-                       "People who follow these treat the filer's track record as the main input and expect a long, noisy path."),
+                       "The filer's own past campaigns are the best guide to what follows, and the path is usually long and noisy."),
             "Notable": "A meaningful 5%+ holder with intent, but without the hallmarks of a full campaign yet. Worth watching for amendments that raise the stake or name directors.",
             "Weak": "A technical or passive filing; logged for context."}[label]
     return {"score": score, "label": label, "points": pts, "reasons": reasons, "kinds": kinds, "lead": lead, "stake_value": round(value, 2),
