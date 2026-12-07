@@ -182,18 +182,16 @@ def test_13d_group_and_name_lists():
     assert kind("Cobblers Cove Capital") == "fund" and kind("Teton Trust") != "activist" and kind("Apollo Principal Holdings") != "passive"
     assert kind("Elliott Investment Management L.P.") == "activist" and kind("Vanguard Group Inc") == "passive"
 
+def test_rescored_13d_is_not_new_today():
+    import run
+    a = [{"id": "13d-x", "kind": "13d", "ticker": "ZZ", "date": "2026-11-30", "label": "Notable", "score": 50, "added_at": "2026-12-07T06:37:17+00:00"},
+         {"id": "13d-y", "kind": "13d", "ticker": "YY", "date": "2026-11-17", "label": "Notable", "score": 50, "rescored": "2026-12-07"}]
+    run.stamp_added(a, [])
+    assert "added_at" not in a[0] and a[0]["rescored"] == "2026-12-07" and "added_at" not in a[1]
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 if __name__ == "__main__":
     for t in TESTS:
         t(None) if t.__code__.co_argcount else t()
     print("all good")
-
-
-# a 13D alert first created by a re-score of older filings must not read as "added today"
-_a = [{"id": "13d-x", "kind": "13d", "ticker": "ZZ", "date": "2026-11-30", "label": "Notable", "score": 50, "added_at": "2026-12-07T06:37:17+00:00"},
-      {"id": "13d-y", "kind": "13d", "ticker": "YY", "date": "2026-11-17", "label": "Notable", "score": 50, "rescored": "2026-12-07"}]
-run.stamp_added(_a, [])
-assert "added_at" not in _a[0] and _a[0]["rescored"] == "2026-12-07"
-assert "added_at" not in _a[1]
-print("rescored stamp ok")
