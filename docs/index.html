@@ -583,7 +583,7 @@ function detailView(a, isCompany){
   const sl = a.sells_90d || sc.sells_90d;
   const top = `<div class="detail"><button class="back" onclick="detail=null;render()">‹ Back</button>
     <div class="hd">${ring(sc.score,sc.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="tk">${esc(a.ticker||"—")}</span><span class="kind ${KIND_CLASS(a)}">${KIND_LABEL(a)}</span><span class="pill ${sc.label}">${sc.label}</span></div><div class="nm">${esc(a.name)}</div></div></div>
-    ${!isCompany&&a.added_at?`<div class="sub" style="margin:-4px 0 10px">Added to Insider ${esc(fmt.when(a.added_at))} (${fmt.ago(a.added_at)})</div>`:""}
+    ${!isCompany&&a.added_at?`<div class="sub" style="margin:-4px 0 10px">Added to Insider ${esc(fmt.when(a.added_at))} (${fmt.ago(a.added_at)})</div>`:""}${!isCompany&&a.rescored?`<div class="sub" style="margin:-4px 0 10px">Filed ${esc(fmt.date(a.date))}. Flagged on ${esc(fmt.date(a.rescored))}, when older filings were re-scored under the current rules.</div>`:""}
     ${spark(a.spark, isCompany?null:a.date)}${isCompany?"":revisedNote(a)}
     <div class="sub" style="margin:2px 0 8px">Information, not advice.</div>`;
   if(isOpt(a)){

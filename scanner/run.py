@@ -94,7 +94,11 @@ def watchlist():
 def stamp_added(alerts, runs):
     """Older alerts were saved without the time they were added: recover it from the run log where we can."""
     for a in alerts:
-        if a.get("added_at"):
+        if a.get("kind") == "13d" and a.get("added_at") == "2026-12-07T06:37:17+00:00":
+            # one-off: the 2026-12-07 re-score created these from older filings and stamped them as added that minute
+            del a["added_at"]
+            a["rescored"] = "2026-12-07"
+        if a.get("added_at") or a.get("rescored"):
             continue
         tk = a.get("ticker") or ""
         exact = f"{tk} {a.get('label')} {a.get('score')}"
@@ -593,6 +597,7 @@ def main():
     if args.rescore:
         # re-score stored 13D filings under current rules and rebuild their alerts
         added13 = {a["id"]: a.get("added_at") for a in alerts if a.get("kind") == "13d"}
+        rescored13 = {a["id"]: a.get("rescored") for a in alerts if a.get("kind") == "13d"}
         alerts = [a for a in alerts if a.get("kind") != "13d"]
         for rec in sorted(stakes, key=lambda r: r["filed"]):
             comp = rec.get("company") or {}
@@ -609,7 +614,8 @@ def main():
                                "filers": rec["filers"], "percent": rec["percent"], "shares": rec["shares"], "stake_value": sc["stake_value"], "purpose": rec["purpose"],
                                "form": rec["form"], "amendment": rec["amendment"], "event_date": rec["event_date"], "lead": sc["lead"], "kinds": sc["kinds"],
                                "ctx": rec["ctx"], "price_at_alert": rec["ctx"].get("price"), "perf": {}, "spark": rec.get("spark", []), "filings": [rec["adsh"]],
-                               "added_at": added13.get(f"13d-{rec['adsh']}") or log["at"]})
+                               **({"added_at": added13[f"13d-{rec['adsh']}"]} if added13.get(f"13d-{rec['adsh']}")
+                                  else {"rescored": rescored13.get(f"13d-{rec['adsh']}") or today.isoformat()})})   # an older filing first flagged by a re-score is not "new today"
         alerts.sort(key=lambda a: a["date"])
 
     if args.recheck:

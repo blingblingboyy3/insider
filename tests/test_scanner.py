@@ -188,3 +188,12 @@ if __name__ == "__main__":
     for t in TESTS:
         t(None) if t.__code__.co_argcount else t()
     print("all good")
+
+
+# a 13D alert first created by a re-score of older filings must not read as "added today"
+_a = [{"id": "13d-x", "kind": "13d", "ticker": "ZZ", "date": "2026-11-30", "label": "Notable", "score": 50, "added_at": "2026-12-07T06:37:17+00:00"},
+      {"id": "13d-y", "kind": "13d", "ticker": "YY", "date": "2026-11-17", "label": "Notable", "score": 50, "rescored": "2026-12-07"}]
+run.stamp_added(_a, [])
+assert "added_at" not in _a[0] and _a[0]["rescored"] == "2026-12-07"
+assert "added_at" not in _a[1]
+print("rescored stamp ok")
