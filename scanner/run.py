@@ -119,6 +119,29 @@ def save(name, obj):
     os.replace(tmp, DATA / name)                          # all-or-nothing: a killed run never leaves half a file
 
 
+HOME_FIELDS = ("id", "kind", "ticker", "name", "date", "added_at", "rescored", "label", "score",
+               "n_insiders", "total_value", "percent", "lead", "dir")
+
+
+def home_rows(alerts, points=24):
+    """One slim line per alert: just what the app's lists show. The app opens from this and fetches the full
+    alerts file afterwards, so the first screen does not wait for every chart, buyer and paragraph."""
+    rows = []
+    for a in alerts:
+        r = {k: a[k] for k in HOME_FIELDS if a.get(k) is not None}
+        if a.get("revised"):
+            r["revised"] = 1
+        if (a.get("owner") or {}).get("name"):
+            r["owner"] = {"name": a["owner"]["name"]}
+        sp = [p[1] for p in (a.get("spark") or [])]
+        if len(sp) > points:                              # the row's little chart only needs its shape
+            step = (len(sp) - 1) / (points - 1)
+            sp = [sp[round(i * step)] for i in range(points)]
+        r["spark"] = sp
+        rows.append(r)
+    return rows
+
+
 def load_seen(name, today):
     """{accession: filing date} for filings already read. Stored grouped by date so old days can be dropped; the
     old format was a bare list capped by sort order, which threw away recent filings once it filled up."""
@@ -695,7 +718,7 @@ def main():
     # the average because one stock that triples would otherwise speak for all of them.
     perf = [a["perf"] for a in alerts if a.get("perf", {}).get("ret") is not None and a["perf"].get("spy") is not None and a["perf"]["days"] >= PERF_MIN_DAYS]
     edge = sorted(p["ret"] - p["spy"] for p in perf)
-    save("summary.json", {
+    summary = {
         "updated": log["at"], "alerts_30d": sum(1 for a in alerts if age(a["date"]) <= 30),
         "strong_30d": sum(1 for a in strong if age(a["date"]) <= 30),
         "buys_30d": sum(1 for b in buys if age(b["trade_date"]) <= 30),
@@ -708,7 +731,9 @@ def main():
         "perf_min_days": PERF_MIN_DAYS,
         "hit_rate": (sum(1 for e in edge if e > 0) / len(edge)) if edge else None,
         "last_run": log,
-    })
+    }
+    save("summary.json", summary)
+    save("home.json", {"summary": summary, "alerts": home_rows(alerts)})   # what the app opens from
     print(f"done in {log['seconds']}s · alerts: {log['alerts'] or 'none'}")
 
 

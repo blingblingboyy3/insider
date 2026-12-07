@@ -189,6 +189,17 @@ def test_rescored_13d_is_not_new_today():
     run.stamp_added(a, [])
     assert "added_at" not in a[0] and a[0]["rescored"] == "2026-12-07" and "added_at" not in a[1]
 
+def test_home_rows_are_slim_and_keep_what_lists_show():
+    import run
+    full = {"id": "i-1", "ticker": "AB", "name": "AB Corp", "date": "2026-12-01", "added_at": "2026-12-01T10:00:00+00:00", "label": "Strong", "score": 80,
+            "n_insiders": 3, "total_value": 5e5, "buyers": [{"name": "x"}] * 9, "take": "long text", "ctx": {"price": 1}, "revised": {"at": "x"},
+            "owner": {"name": "Jo", "cik": "1"}, "spark": [["2026-01-%02d" % (i % 28 + 1), float(i)] for i in range(90)]}
+    r = run.home_rows([full, {"id": "i-2", "label": "Weak", "score": 5, "date": "2026-12-02"}])
+    assert r[0]["id"] == "i-1" and r[0]["label"] == "Strong" and r[0]["n_insiders"] == 3 and r[0]["revised"] == 1 and r[0]["owner"] == {"name": "Jo"}
+    assert "buyers" not in r[0] and "take" not in r[0] and "ctx" not in r[0]
+    assert len(r[0]["spark"]) == 24 and r[0]["spark"][0] == 0.0 and r[0]["spark"][-1] == 89.0      # same start and end, fewer points
+    assert r[1] == {"id": "i-2", "label": "Weak", "score": 5, "date": "2026-12-02", "spark": []}
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 if __name__ == "__main__":
