@@ -509,6 +509,16 @@ function roleOf(o){ let t=(o.title||"").toLowerCase().replace(/\s+/g," ").replac
     for(const [re,lab] of [[/chief exec|\bceo\b/,"CEO"],[/chief fin|\bcfo\b/,"CFO"],[/chair/,"Chair"],[/president/,"President"],[/chief oper|\bcoo\b/,"COO"],[/general counsel|chief legal/,"General Counsel"],[/chief/,"C-suite"]]) if(re.test(rest)) return lab;
     if(t.search(VC)>=0) return "Vice Chair"; if(t.search(VP)>=0) return "VP"; return "Officer"; }
   if(o.director) return "Director"; if(o.ten_percent) return "10% owner"; return "Insider"; }
+// The watchdog is a separate service that pushes "Insider is down" when no scan has finished for 45 minutes.
+const WATCHDOG = "https://insider-watchdog.christianreid03.workers.dev/";
+async function loadWatchdog(){ if(D._wdAt&&Date.now()-D._wdAt<120000) return; D._wdAt=Date.now();
+  try{ const c=new AbortController(); setTimeout(()=>c.abort(),6000); const r=await fetch(WATCHDOG,{signal:c.signal,cache:"no-store"}); D.wd=r.ok?await r.json():{off:true}; }catch(e){ D.wd={off:true}; }
+  if(tab==="settings"&&!detail) render(); }
+function watchdogLine(){ const w=D.wd; loadWatchdog();
+  if(!w) return "Watchdog: checking…";
+  if(w.off) return `<span class="warn">Watchdog: not reachable.</span> Nothing will warn you if scans stop; the header still shows how old the last scan is.`;
+  if(!w.token_set||w.token_ok===false) return `<span class="warn">Watchdog: its GitHub token is ${w.token_set?"no longer valid":"not set"}, so it cannot send the "Insider is down" push.</span>`;
+  return `<span class="ok">✓ Watchdog on.</span> If no scan finishes for ${w.alerts_after_minutes} minutes it pushes "Insider is down" to your phone, then again every ${w.repeats_every_hours} hours.`; }
 function settings(){
   const perm = ("Notification" in window) ? Notification.permission : "unsupported";
   const last = D.summary && D.summary.last_run;
@@ -527,6 +537,7 @@ function settings(){
       <p style="margin:0"><span class="pill Strong">Strong</span> pushes to your phone &nbsp; <span class="pill Notable">Notable</span> shows in the app &nbsp; <span class="pill Weak">Weak</span> logged only. One alert per company per month unless it jumps. ${q("labels")}</p></div>
     <h2>Glossary</h2><div class="card" style="padding:6px 14px">${Object.entries(GLOSSARY).map(([k,v])=>`<div style="padding:9px 0;border-bottom:1px solid var(--line)" onclick="gloss('${k}')"><b style="font-size:13.5px">${esc(v[0])}</b><div class="hint">${esc(v[1]).slice(0,90)}…</div></div>`).join("")}</div>
     <h2>Scanner</h2><div class="card">${last?`<div class="kv"><div><div class="k">Last scan</div><div class="v">${fmt.ago(last.at)}</div></div><div><div class="k">Filings read</div><div class="v">${last.new} / ${last.filings}</div></div><div><div class="k">Buys found</div><div class="v">${last.buys}</div></div><div><div class="k">Errors</div><div class="v ${last.errors?"warn":""}">${last.errors}</div></div></div>
+      <div class="hint" style="margin-top:8px">${watchdogLine()}</div>
       <div class="hint" style="margin-top:8px">Runs every 10 minutes on GitHub Actions, reading SEC EDGAR directly. Filings land up to 2 business days after the trade — that lag is the law, not the scanner.</div>`:`<div class="hint">No run recorded yet.</div>`}
       ${D.config.repo?`<div class="links"><a href="https://github.com/${esc(D.config.repo)}/actions" target="_blank" rel="noopener">Run history ↗</a><a href="https://github.com/${esc(D.config.repo)}" target="_blank" rel="noopener">Code ↗</a></div>`:""}
       <button class="btn ghost" style="margin-top:12px" onclick="intro()">Show the intro again</button></div>
