@@ -436,15 +436,28 @@ def insider_history(owner_cik, issuer_cik, months=12, limit=10):
     return recs
 
 
+VICE_RE = r"(?:(?:senior|sr\.?|executive|exec\.?|first|assistant|group)\s+)*vice[\s-]*president|vicepresident|\b[aes]?vp\b"
+VCHAIR_RE = r"vice[\s-]*chair(?:man|woman|person)?"
+ROLE_TESTS = ((r"chief exec|\bceo\b", "CEO"), (r"chief fin|\bcfo\b", "CFO"), (r"chair", "Chair"), (r"president", "President"),
+              (r"chief oper|\bcoo\b", "COO"), (r"general counsel|chief legal", "General Counsel"), (r"chief", "C-suite"))
+
+
 def role_of(owner):
-    """A short, readable role: CEO, CFO, Chair, President, COO, Officer (title), Director, 10% owner."""
-    t = (owner.get("title") or "").lower()
-    if owner.get("officer") or t:
-        for pat, lab in ((r"chief exec|\bceo\b", "CEO"), (r"chief fin|\bcfo\b", "CFO"), (r"chief oper|\bcoo\b", "COO"),
-                         (r"president", "President"), (r"chair", "Chair"), (r"chief", "C-suite"), (r"general counsel|legal", "General Counsel"),
-                         (r"\bevp\b|executive vice|\bsvp\b|senior vice|vice president|\bvp\b", "VP")):
-            if re.search(pat, t):
+    """A short, readable role: CEO, CFO, Chair, President, COO, General Counsel, C-suite, Vice Chair, VP, Officer,
+    Director, 10% owner. The one place titles are read (the page mirrors it). "Vice President" is not the President,
+    "Vice Chair" is not the Chair, and a former CEO is not the CEO."""
+    t = re.sub(r"\s+", " ", (owner.get("title") or "").lower())
+    t = re.sub(r"\b(?:former|retired|ex[\s-])[^,;/&]*", " ", t)
+    is_officer = owner.get("officer") or (t.strip() and not owner.get("ten_percent") and not owner.get("director"))
+    if is_officer:
+        rest = re.sub(VICE_RE + "|" + VCHAIR_RE, " ", t)                 # what the title says besides any "vice ..." part
+        for pat, lab in ROLE_TESTS:
+            if re.search(pat, rest):
                 return lab
+        if re.search(VCHAIR_RE, t):
+            return "Vice Chair"
+        if re.search(VICE_RE, t):
+            return "VP"
         return "Officer"
     if owner.get("director"):
         return "Director"

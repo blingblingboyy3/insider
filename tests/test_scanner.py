@@ -106,6 +106,16 @@ def test_total_holdings_and_plan_box():
     assert edgar.is_plan("sold under a Rule 10b-5 trading plan") and edgar.is_plan("", box=True)
     assert not edgar.is_plan("This sale was not made pursuant to a Rule 10b5-1 plan")
 
+def test_job_titles():
+    r = lambda title, **k: edgar.role_of(dict({"officer": True, "title": title}, **k))
+    assert r("Senior Vice-President") == "VP" and r("EXECUTIVE VICE PRESIDENT") == "VP" and r("Vicepresident") == "VP" and r("SVP, Sales") == "VP"
+    assert r("President & COO") == "President" and r("EVP and Chief Financial Officer") == "CFO" and r("President and CEO") == "CEO"
+    assert r("Vice Chairman") == "Vice Chair" and r("Chairman of the Board") == "Chair" and r("Chief Legal Officer") == "General Counsel"
+    assert r("Former CEO") == "Officer" and r("Chief Accounting Officer") == "C-suite"
+    assert edgar.role_of({"ten_percent": True, "title": "See remarks"}) == "10% owner" and edgar.role_of({"director": True}) == "Director"
+    import explain
+    assert explain.role({"officer": True, "title": "Vice President"}) == "VP"
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 if __name__ == "__main__":

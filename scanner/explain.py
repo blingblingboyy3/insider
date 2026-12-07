@@ -8,22 +8,7 @@ insider owns. Nothing here is a prediction.
 import re
 from datetime import date
 
-ROLE_ORDER = ("CEO", "CFO", "Chair", "President", "COO", "General Counsel", "C-suite", "VP", "Officer", "Director", "10% owner")
-
-
-def role(owner):
-    t = (owner.get("title") or "").lower()
-    if owner.get("officer") or t:
-        for pat, r in ((r"chief exec|\bceo\b", "CEO"), (r"chief fin|\bcfo\b", "CFO"), (r"chair", "Chair"), (r"president", "President"),
-                       (r"chief oper|\bcoo\b", "COO"), (r"general counsel|chief legal", "General Counsel"), (r"chief", "C-suite"), (r"vice|\bvp\b|\bevp\b|\bsvp\b", "VP")):
-            if re.search(pat, t):
-                return r
-        return "Officer"
-    if owner.get("director"):
-        return "Director"
-    if owner.get("ten_percent"):
-        return "10% owner"
-    return "Insider"
+from edgar import role_of as role  # noqa: E402,F401  one reader of job titles, shared with the scorer
 
 
 def _money(v):

@@ -16,7 +16,7 @@ from edgar import looks_like_fund, role_of
 
 CLUSTER_DAYS = 30
 STRONG, NOTABLE = 65, 40
-ROLE_POINTS = {"CEO": 20, "CFO": 20, "Chair": 18, "President": 16, "COO": 14, "C-suite": 12, "General Counsel": 10, "VP": 8,
+ROLE_POINTS = {"CEO": 20, "CFO": 20, "Chair": 18, "President": 16, "COO": 14, "C-suite": 12, "General Counsel": 10, "Vice Chair": 10, "VP": 8,
                "Officer": 8, "Director": 8, "10% owner": 3, "Insider": 4}
 
 
