@@ -186,7 +186,7 @@ def keep_flow(e, watch):
     """Does this transaction belong in flows: a watchlist company, a $1M+ open-market sale, or a $100K+ options/swap bet."""
     tick = (e["company"].get("ticker") or "").upper()
     ex = explain.explain(e)
-    return tick in watch or (edgar.is_open_market_sale(e) and e["value"] >= BIG_SALE and not ex.get("suspect")) or (ex["bet"] and e.get("derivative") and e["value"] >= BET_KEEP)
+    return tick in watch or (edgar.is_open_market_sale(e) and e["value"] >= BIG_SALE and not ex.get("suspect")) or ((ex["bet"] or e.get("roll")) and e.get("derivative") and e["value"] >= BET_KEEP)
 
 
 def reparse(buys, flows, events, watch, log, t0):
@@ -220,6 +220,7 @@ def reparse(buys, flows, events, watch, log, t0):
                         c = compact(r)
                         if name == "flows":
                             c["label"] = edgar.describe(r)
+                            c["watch"] = (r["company"].get("ticker") or "").upper() in watch
                         out.append(c)
         return out
     return (rebuilt(buys, "buys", edgar.is_open_market_buy), rebuilt(flows, "flows", lambda r: keep_flow(r, watch)),
@@ -250,6 +251,11 @@ def recheck(alerts, groups, flows, events, log):
             traceback.print_exc()
             sc = None
         if not sc:
+            if a["label"] != "Weak" and not a.get("revised"):
+                # nothing behind this alert qualifies any more (the purchases were preferred stock, or belong to another filing)
+                a.update(label="Weak", revised=dict(was, on=log["at"][:10], n_insiders=a.get("n_insiders"), total_value=a.get("total_value"),
+                                                    why="Read again, the purchases behind this alert were not open-market buys of common stock (for example preferred shares), so it no longer counts as a signal."))
+                changed += 1
             continue
         was.update(n_insiders=a.get("n_insiders"), total_value=a.get("total_value"))
         old_hist = {b["name"]: b["history"] for b in a.get("buyers") or [] if b.get("history")}
@@ -417,7 +423,7 @@ def main():
             log["watch_sync"] = today.isoformat()
         except Exception as e:  # noqa: BLE001
             print("watchlist sync failed:", e)
-    flows = [f for f in flows if f["trade_date"] >= fcut and (f.get("watch") or (f["value"] >= BIG_SALE and not f.get("suspect")) or (f.get("bet") and f.get("derivative") and f["value"] >= BET_KEEP))]
+    flows = [f for f in flows if f["trade_date"] >= fcut and (f.get("watch") or (f["value"] >= BIG_SALE and not f.get("suspect")) or ((f.get("bet") or f.get("roll")) and f.get("derivative") and f["value"] >= BET_KEEP))]
     flows = [explain.annotate(f) if "plain" not in f else f for f in edgar.collapse(flows)]
     for f in flows:
         f["watch"] = (f["company"].get("ticker") or "").upper() in watch
