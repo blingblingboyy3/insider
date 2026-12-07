@@ -86,7 +86,7 @@ def send(alert, repo=None, token=None, dry=False):
     for num, s in subs:
         try:
             r = webpush(subscription_info=s, data=payload, vapid_private_key=key, ttl=24 * 3600,
-                        vapid_claims={"sub": os.environ.get("VAPID_SUBJECT", "mailto:insider@example.com")})
+                        vapid_claims={"sub": os.environ.get("VAPID_SUBJECT") or "mailto:insider@example.com"})
             sent += 1
             print(f"push sent to device #{num} (HTTP {getattr(r, 'status_code', '?')}): {alert['title']}")
         except WebPushException as e:

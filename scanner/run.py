@@ -46,9 +46,14 @@ KEEP_SEEN_DAYS = 21            # how long a filing stays on the "already read" l
 def load(name, default):
     p = DATA / name
     try:
-        return json.loads(p.read_text())
-    except (OSError, ValueError):
-        return default
+        txt = p.read_text()
+    except OSError:
+        return default                                    # not there yet: a first run
+    try:
+        return json.loads(txt)
+    except ValueError:
+        # a damaged file must stop the run: treating it as empty would re-score and re-alert everything
+        raise SystemExit(f"{name} is damaged (not valid JSON); refusing to run on it")
 
 
 def clean_dates(rows):
@@ -101,7 +106,9 @@ def stamp_added(alerts, runs):
 
 def save(name, obj):
     DATA.mkdir(parents=True, exist_ok=True)
-    (DATA / name).write_text(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
+    tmp = DATA / (name + ".tmp")
+    tmp.write_text(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
+    os.replace(tmp, DATA / name)                          # all-or-nothing: a killed run never leaves half a file
 
 
 def load_seen(name, today):
@@ -287,7 +294,12 @@ def main():
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             ctx = {"tier": "unknown"}
-        sc = score.score_company(grp, ctx, today)
+        try:
+            sc = score.score_company(grp, ctx, today)
+        except Exception:  # noqa: BLE001  one odd filing must not stop every other company
+            traceback.print_exc()
+            log["errors"] += 1
+            continue
         if not sc:
             continue
         if not comp["ticker"] and ctx.get("ticker"):
@@ -316,14 +328,11 @@ def main():
             pushes.append(alert)
             log["alerts"].append(f"{comp['ticker']} {sc['label']} {sc['score']}")
     pushes.sort(key=lambda a: -a["score"])
-    repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_TOKEN")
+    # Nothing is pushed from here. Pushes are queued in outbox.json and sent by scanner/send.py only after this
+    # run's results are safely saved, so a run that fails late can never push the same alert twice.
+    queue = []
     for a in [p for p in pushes if p["label"] == "Strong" and not p.get("kind")][:MAX_PUSHES_PER_RUN]:
-        try:
-            n = notify.send(notify.alert_text(a["ticker"], a["name"], a, a["ctx"]), repo, token, dry=args.dry)
-            log.setdefault("pushed", []).append(f"{a['ticker']} → {n} device(s)")
-        except Exception:  # noqa: BLE001
-            traceback.print_exc()
-            log["errors"] += 1
+        queue.append((a, notify.alert_text(a["ticker"], a["name"], a, a["ctx"])))
 
     # 3a. options and swap bets: an insider buying puts/calls or writing options with real money ----------------
     for b in sorted(new_bets, key=lambda x: -x["value"]):
@@ -348,11 +357,7 @@ def main():
         pushes.append(a)
         log["alerts"].append(f"OPT {a['ticker']} {label} {explain._money(b['value'])} {b['dir']}")
     for a in [p for p in pushes if p.get("kind") == "option" and p["label"] == "Strong"][:MAX_PUSHES_PER_RUN]:
-        try:
-            notify.send(notify.option_text(a), repo, token, dry=args.dry)
-        except Exception:  # noqa: BLE001
-            traceback.print_exc()
-            log["errors"] += 1
+        queue.append((a, notify.option_text(a)))
 
     # 3b. big money: new 13D stakes ------------------------------------------------------------------
     stakes = load("stakes.json", [])
@@ -420,14 +425,8 @@ def main():
                 pushes.append(alert)
                 log["alerts"].append(f"13D {comp['ticker'] or comp['name'][:12]} {sc['label']} {sc['score']}")
         stakes = [x for x in stakes if x["filed"] >= (today - timedelta(days=KEEP_ALERTS_DAYS)).isoformat()]
-        save("stakes.json", stakes)
-        save_seen("seen13d.json", seen13, today, max(KEEP_SEEN_DAYS, args.days + 3))
         for a in [p for p in pushes if p.get("kind") == "13d" and p["label"] == "Strong"][:MAX_PUSHES_PER_RUN]:
-            try:
-                notify.send(notify.stake_text(a), repo, token, dry=args.dry)
-            except Exception:  # noqa: BLE001
-                traceback.print_exc()
-                log["errors"] += 1
+            queue.append((a, notify.stake_text(a)))
 
     if args.rescore:
         # re-score stored 13D filings under current rules and rebuild their alerts
@@ -450,7 +449,6 @@ def main():
                                "ctx": rec["ctx"], "price_at_alert": rec["ctx"].get("price"), "perf": {}, "spark": rec.get("spark", []), "filings": [rec["adsh"]],
                                "added_at": added13.get(f"13d-{rec['adsh']}") or log["at"]})
         alerts.sort(key=lambda a: a["date"])
-        save("stakes.json", stakes)
 
     if args.backfill:
         for a in alerts:
@@ -488,7 +486,17 @@ def main():
                 continue
 
     # 5. write ---------------------------------------------------------------------------------------
+    outbox = load("outbox.json", [])
+    for a, msg in queue:
+        if args.dry:
+            print("[dry] would queue a push:", msg["title"])
+        else:
+            outbox.append({"id": a["id"], "at": log["at"], "msg": msg})
+            log.setdefault("pushed", []).append(msg["title"])
+    save("outbox.json", outbox)
     save_seen("seen.json", seen, today, max(KEEP_SEEN_DAYS, args.days + 3))
+    save_seen("seen13d.json", seen13, today, max(KEEP_SEEN_DAYS, args.days + 3))
+    save("stakes.json", stakes)
     save("buys.json", buys)
     save("alerts.json", alerts)
     save("companies.json", companies)

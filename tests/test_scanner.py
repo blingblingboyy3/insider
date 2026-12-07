@@ -48,6 +48,32 @@ def test_seen_list_drops_old_days_not_recent_filings():
     again = run.load_seen("seen.json", today)
     assert set(again) == {"0000001111-26-000001", "0009999999-26-000001", "0000002222-26-000009"}
 
+def test_damaged_file_stops_the_run_and_saves_are_whole():
+    import tempfile
+    data = Path(tempfile.mkdtemp()); run = _run_module(data)
+    assert run.load("nothing.json", []) == []            # missing is fine: a first run
+    (data / "alerts.json").write_text('[{"id": "x"')      # cut off mid-write
+    try:
+        run.load("alerts.json", [])
+        assert False, "a damaged file must not be read as empty"
+    except SystemExit:
+        pass
+    run.save("alerts.json", [1, 2]); assert json.loads((data / "alerts.json").read_text()) == [1, 2]
+    assert not list(data.glob("*.tmp"))
+
+def test_pushes_are_queued_then_sent_once():
+    import os, tempfile
+    data = Path(tempfile.mkdtemp())
+    env = dict(os.environ, INSIDER_DATA=str(data)); env.pop("VAPID_PRIVATE_KEY", None)
+    r = subprocess.run([sys.executable, str(ROOT / "scanner/run.py"), "--fixtures", str(ROOT / "tests/fixtures"), "--no-market"], capture_output=True, text=True, cwd=ROOT, env=env)
+    assert r.returncode == 0, r.stderr
+    box = json.loads((data / "outbox.json").read_text())
+    assert [b["id"].split("-")[0] for b in box] == ["HRBR"] and "HRBR" in box[0]["msg"]["title"]
+    r = subprocess.run([sys.executable, str(ROOT / "scanner/send.py")], capture_output=True, text=True, cwd=ROOT, env=env)
+    assert r.returncode == 0, r.stderr
+    assert json.loads((data / "outbox.json").read_text()) == []
+    assert len(json.loads((data / "pushlog.json").read_text())) == 1
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 if __name__ == "__main__":
