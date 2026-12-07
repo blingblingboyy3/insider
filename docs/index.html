@@ -100,7 +100,7 @@ h2{font:600 12px/1.2 var(--sans);letter-spacing:.11em;text-transform:uppercase;c
 .fchip{min-height:44px;padding:0 15px;border-radius:999px;border:1px solid var(--line2);background:none;color:var(--ink2);white-space:nowrap;font:500 14px var(--sans)}
 .fchip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .bars{display:grid;gap:9px;margin:4px 0 8px}
-.bar{display:grid;grid-template-columns:104px 1fr 34px;align-items:center;gap:10px;font-size:13px;color:var(--ink2)}
+.bar{display:grid;grid-template-columns:126px 1fr 50px;align-items:center;gap:10px;font-size:13px;color:var(--ink2)}
 .bar .tr{height:5px;background:var(--bg3);border-radius:4px;overflow:hidden}
 .bar .fl{height:100%;background:var(--ink);border-radius:4px}
 .bar .fl.neg{background:var(--down)}
@@ -116,6 +116,13 @@ td .sub,.sub{color:var(--ink3);font-size:12.5px}
 .kv>div{padding:10px 0;border-top:1px solid var(--line)}
 .kv .k{font-size:11px;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em}
 .kv .v{font:600 16px var(--sans);font-variant-numeric:tabular-nums;margin-top:2px}
+.why1{margin:16px 0 4px;padding:2px 0 2px 14px;border-left:2px solid var(--up)}.why1 .k{font-size:10.5px;letter-spacing:.8px;text-transform:uppercase;color:var(--ink3);margin-bottom:5px}
+.why1 p{margin:0;font:500 17px/1.42 var(--serif);color:var(--ink)}.why1 p.con{margin-top:8px;font:400 13.5px/1.5 var(--sans);color:var(--ink2)}
+.tally{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-size:13px;line-height:1.5;color:var(--ink2)}.tally u,.fail u{cursor:pointer;text-underline-offset:3px;color:var(--ink)}
+.big .of{font:500 22px/1 var(--serif);color:var(--ink2);letter-spacing:0}
+.recbars{display:block;width:100%;height:120px;margin:16px 0 6px}
+.lrow.rec{grid-template-columns:minmax(0,1fr) auto}.lrow .rd{font:600 17px/1.1 var(--serif);font-variant-numeric:lining-nums;text-align:right}.lrow .rd small{display:block;font:400 10.5px/1.5 var(--sans);color:var(--ink3);letter-spacing:.3px}
+.bar .pv i{font-style:normal;color:var(--ink3);font-weight:400}
 .take b{display:block;margin-bottom:6px;font:500 19px/1.3 var(--serif)}
 .take p{margin:0;color:var(--ink2);font-size:14px;line-height:1.55}
 .disc{font-size:12px;color:var(--ink3);margin-top:18px;line-height:1.5}
@@ -246,6 +253,8 @@ const GLOSSARY = {
   "since": ["Since alert", "How the stock has moved since the last close before the alert, next to the S&P 500 over exactly the same days. It appears once a full trading day has passed, and allows for share splits. Judge it after dozens of alerts; single names are noise."],
   "plan": ["Plan sale vs. discretionary", "A plan sale runs under a 10b5-1 schedule set up months earlier, so it says almost nothing about today's news. A discretionary sale was decided now — still usually taxes, diversification or a house, which is why Insider never alerts on sales, but a large one at a company in the news is worth knowing about."],
   "watch": ["Watchlist", "Companies whose every insider transaction is kept — buys, sales, gifts, grants, tax withholding — so a big name in the news is never silent here just because nobody bought. Alerts still come only from buys and 13D stakes."],
+  "sp500": ["S&P 500", "An index of 500 of the largest US companies, the usual yardstick for 'the market'. If a stock is up 5% while the S&P 500 is up 8% over the same days, it is 3 points behind."],
+  "typical": ["Typical (the middle result)", "Line every signal up from worst to best and take the one in the middle. Unlike an average, it is not dragged up or down by one extreme stock."],
   "score": ["Score", "0–100, built from the parts shown in the bars. It ranks signals against each other; it is not a probability."],
 };
 function q(term){ return `<button class="q" onclick="event.stopPropagation();gloss('${term}')">?</button>`; }
@@ -287,7 +296,7 @@ function ensure(name, again){
 }
 // What the screen in front needs beyond home.json.
 function needs(){
-  if(detail) return detail.kind==="alert"?["alerts"]:detail.kind==="company"?["companies"]:[];
+  if(detail) return detail.kind==="alert"||detail.kind==="record"?["alerts"]:detail.kind==="company"?["companies"]:[];
   return ({insiders:D._imode==="all"?["buys"]:[], stakes:D._smode==="all"?["stakes"]:[], watch:["flows"], browse:["companies"]})[tab]||[];
 }
 function arrived(name){
@@ -383,7 +392,7 @@ function home(){
     <div class="seg"><button class="${hmode==="newest"?"on":""}" onclick="${setMode("newest")}">Newest</button><button class="${hmode==="strongest"?"on":""}" onclick="${setMode("strongest")}">Strongest</button></div>
     ${list.length?list.slice(0,30).map(card).join(""):`<div class="empty">${week.length?"Nothing of this kind in the last 7 days.":"Nothing Strong or Notable in the last 7 days. Quiet weeks are normal."}</div>`}
     ${week.length<3&&strong.length?`<h2>Most recent Strong</h2>${strong.map(card).join("")}`:""}
-    ${s.n_perf?`<h2>Track record ${q("since")}</h2><div class="kv"><div><div class="k">Alerts aged ${s.perf_min_days||30}d+</div><div class="v">${s.n_perf}</div></div><div><div class="k">Beat the S&amp;P</div><div class="v">${fmt.pct(s.hit_rate)}</div></div><div><div class="k">Typical vs S&amp;P</div><div class="v ${vsSpy(s)>=0?"ok":"warn"}">${fmt.pct(vsSpy(s),1)}</div></div><div><div class="k">Average vs S&amp;P</div><div class="v ${s.avg_vs_spy>=0?"ok":"warn"}">${fmt.pct(s.avg_vs_spy,1)}</div></div></div>`:""}
+    ${s.n_perf?`<h2>Track record ${q("since")}</h2><div class="hint" style="margin:-4px 0 8px">Every signal at least ${s.perf_min_days||30} days old, next to the S&amp;P 500 ${q("sp500")} over the same days.</div><div class="kv"><div><div class="k">Signals counted</div><div class="v">${s.n_perf}</div></div><div><div class="k">Beat the S&amp;P</div><div class="v">${s.hit_rate==null?"—":Math.round(s.hit_rate*100)+"%"}</div></div><div><div class="k">Typical vs S&amp;P ${q("typical")}</div><div class="v ${vsSpy(s)>=0?"ok":"warn"}">${fmt.pct(vsSpy(s),1)}</div></div><div><div class="k">Average vs S&amp;P</div><div class="v ${s.avg_vs_spy>=0?"ok":"warn"}">${fmt.pct(s.avg_vs_spy,1)}</div></div></div><button class="btn ghost" style="margin-top:12px" onclick="openDetail({kind:'record'})">See every result, Strong and Notable ›</button>`:""}
     <div class="disc">Information, not advice.</div>`;
 }
 function insiders(){
@@ -651,8 +660,97 @@ function companyCard(a){
 }
 function scoreCard(sc, maxes, labels){
   const pts=sc.points||{};
-  const bars=Object.keys(labels).map(k=>{const v=pts[k]||0, m=Math.abs(maxes[k]); return `<div class="bar"><span>${labels[k]}</span><div class="tr"><div class="fl ${v<0?"neg":""}" style="width:${Math.min(100,Math.abs(v)/m*100)}%"></div></div><span class="pv">${v>0?"+":""}${v}</span></div>`;}).join("");
+  const bars=Object.keys(labels).map(k=>{const v=pts[k]||0, m=Math.abs(maxes[k]); return `<div class="bar"><span>${labels[k]}</span><div class="tr"><div class="fl ${v<0?"neg":""}" style="width:${Math.min(100,Math.abs(v)/m*100)}%"></div></div><span class="pv">${v>0?"+":""}${v}<i>${maxes[k]<0?"":"/"+m}</i></span></div>`;}).join("");
   return `<div class="card"><div class="bars">${bars}</div><ul class="reasons">${(sc.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join("")}</ul></div>`;
+}
+/* ---------- plain-English explanations (written here, from each signal's own numbers) ---------- */
+const TOP_ROLES=["CEO","CFO","Chair","President","COO"];
+// One or two sentences on why a signal is worth a look, then anything that counts against it.
+function whyLine(a, sc, isCompany){
+  const c=a.ctx||{}, pts=sc.points||{}, out=[], cons=[];
+  if(isOpt(a)){
+    out.push(sc.label==="Weak" ? "Logged for context. Insiders rarely trade options on their own company, but this filing scored low." : "Insiders rarely trade options on their own company, so a large one is worth knowing about."+(a.dir&&a.dir!=="neutral"?` This one leans ${esc(a.dir)}.`:""));
+    if((a.why||[]).length) cons.push("One possible reading: "+esc(a.why[0]));
+  } else if(isStake(a)){
+    const act=(a.kinds||[]).includes("activist"), pct=(a.percent||0).toFixed(1);
+    out.push(act ? `${esc(a.lead)} is a known activist investor: it buys into companies to press them to change. It now owns ${pct}% of this one.`
+                 : `${esc(a.lead)} now owns ${pct}% of the company and used the filing meant for holders who may try to influence it, not the passive one index funds use.`);
+    if((pts.purpose||0)>0) out.push("The filing's own wording points to more than simply holding the shares.");
+    if(a.amendment) cons.push("This updates a stake that was already public, so it is less new than a first filing.");
+  } else {
+    const hb=(sc.buyers||[]).filter(b=>!b.fund), n=sc.n_insiders||0, cand=[];
+    if(n>=2) cand.push([pts.cluster||0, `${n} insiders bought within the same month. Research finds several insiders buying together far more telling than one acting alone.`]);
+    const top=TOP_ROLES.find(r=>hb.some(b=>b.role===r));
+    if(top) cand.push([pts.role||0, `The ${top==="Chair"?"board chair":top} ${n>1?"is among the buyers":"bought with their own money"}, and the people running a company know it best.`]);
+    if((pts.size||0)>=15) cand.push([pts.size, (n>1 ? `${fmt.money(sc.total_value)} of the buyers' own money went in, a meaningful amount.` : `The purchase was ${fmt.money(sc.total_value)}, a meaningful amount.`)]);
+    if((pts.dip||0)>0&&c.off_high<0) cand.push([pts.dip, `They bought with the stock ${Math.round(-c.off_high*100)}% below its 52-week high.`]);
+    if((pts.cap||0)>=10) cand.push([pts.cap-1, "It is a smaller company, where fewer analysts are watching."]);
+    if(sc.label==="Weak") out.push("Logged for context. It lacks most of the features research links to later gains: several buyers, a top executive, a large amount.");
+    else cand.sort((x,y)=>y[0]-x[0]).slice(0,2).forEach(x=>out.push(x[1]));
+    if(!out.length) out.push("It has some of the features research links to later gains, but not the strongest ones.");
+    if(hb.length&&(sc.buyers||[]).every(b=>b.placement)) cons.push("The shares were bought directly from the company in a financing, which says less than buying on the open market.");
+    const sl=a.sells_90d||sc.sells_90d; if(sl&&sl.n) cons.push(`On the other side, insiders sold ${fmt.money(sl.value)} of shares here in the last 90 days.`);
+    if((pts.penalty||0)<0) cons.push("Points were taken off; the score section below says why.");
+    if(sc.label==="Notable"&&n<2) cons.push("The stronger pattern is several insiders buying in the same month, which has not happened here.");
+  }
+  return `<div class="why1"><div class="k">Why this matters</div><p>${out.join(" ")}</p>${cons.length?`<p class="con">${cons.join(" ")}</p>`:""}</div>`;
+}
+// What the research says about this kind of signal, in everyday words.
+function readFor(a, sc){
+  const strong=sc.label==="Strong", n=sc.n_insiders||0;
+  if(isStake(a)) return strong
+    ? {h:"A known activist has taken a stake.", b:"In studies, shares rose a few percent on average when a stake like this became public, and the holder then pressed for change over the next 6 to 18 months: board seats, a sale of the company, share buybacks. Results vary widely from one case to the next, and the filer's own past campaigns are the best guide.", t:"6–18 months"}
+    : {h:"A large holder with intent, not yet a campaign.", b:"The filer owns 5% or more and used the form for holders who may seek influence. In past cases, later updates that raised the stake or named directors are what marked a full campaign.", t:"6–18 months"};
+  if(strong) return {h:n>=2?"Several insiders buying together is the pattern with the best history.":"A large purchase by a senior insider.",
+    b:"In studies covering many years, purchases like this were followed, on average, by returns a few percent better than the market over the next 6 to 12 months. That is an average across many signals: most stocks do little, a few do a lot, and some fall. It says little about this one stock and nothing about the next few days.", t:"6–12 months"};
+  if(sc.label==="Notable") return {h:"Some of the ingredients, not the full pattern.", b:"Signals like this have done slightly better than average in studies. The stronger pattern is several insiders buying within the same month.", t:"6–12 months"};
+  return {h:"Logged for context only.", b:"A purchase without several buyers, a senior buyer or a meaningful amount has not shown a reliable pattern in the research.", t:"6–12 months"};
+}
+function readCard(a, sc){ const r=readFor(a, sc);
+  return `<div class="card"><div class="take ${esc(sc.label||"")}"><b>${r.h}</b><p>${r.b}</p></div><div class="facts" style="margin-top:10px"><span>Period studied <b>${r.t}</b></span></div>${tallyLine(sc.label)}</div>`; }
+
+/* ---------- track record: every signal old enough to count, next to the S&P 500 ---------- */
+const recMin = () => (D.summary&&D.summary.perf_min_days)||14;
+function recPool(label){ const min=recMin(); return D.alerts.filter(a=>a.perf&&a.perf.ret!=null&&a.perf.spy!=null&&a.perf.days>=min&&(!label||label==="All"||a.label===label)).map(a=>({a, d:a.perf.ret-a.perf.spy})); }
+function recStats(rows){ const e=rows.map(r=>r.d).sort((x,y)=>x-y), n=e.length; if(!n) return {n:0};
+  return {n, beat:e.filter(x=>x>0).length, med:n%2?e[(n-1)/2]:(e[n/2-1]+e[n/2])/2, avg:e.reduce((s,x)=>s+x,0)/n}; }
+function tallyLine(label){
+  if(LD.alerts!=="ok"||(label!=="Strong"&&label!=="Notable")) return "";
+  const st=recStats(recPool(label)); if(!st.n) return "";
+  return `<div class="tally">Insider's own tally so far: ${st.beat} of ${st.n} ${label} signals aged ${recMin()} days or more have done better than the S&amp;P 500.${st.n<20?" Too few to read much into.":""} <u onclick="openDetail({kind:'record'})">See the track record ›</u></div>`;
+}
+function recordView(){
+  const g=D._rg||"Strong", sort=D._rs||"best", min=recMin();
+  const rows=recPool(g), st=recStats(rows), young=D.alerts.filter(a=>(g==="All"||a.label===g)&&!(a.perf&&a.perf.ret!=null&&a.perf.spy!=null&&a.perf.days>=min)).length;
+  const what=g==="All"?"signals":g+" signals", oldest=rows.reduce((m,r)=>Math.max(m,r.a.perf.days),0);
+  const seg=(cur,opts,key)=>`<div class="seg">${opts.map(([k,t])=>`<button class="${cur===k?"on":""}" onclick="D.${key}='${k}';render()">${t}</button>`).join("")}</div>`;
+  const head=`<div class="detail"><div class="pname">How signals have done against the S&amp;P 500 ${q("sp500")}</div>`;
+  const how=`<h2>How this is measured</h2><div class="card"><ul class="reasons">
+      <li>Start: the closing price on the day a signal was flagged. End: the latest close.</li>
+      <li>The S&amp;P 500 is measured over exactly the same days, so each signal is compared with what the market did.</li>
+      <li>Share splits are allowed for.</li>
+      <li>A signal is counted once it is ${min} days old.${young?` ${young} younger ${young===1?"one is":"ones are"} not counted yet.`:""}</li>
+      <li>Nothing is removed: signals that fell stay in.</li>
+      <li>"Typical" is the middle result ${q("typical")}, so one stock that triples cannot speak for all of them.</li>
+      <li>Prices only: no trading costs, no taxes, and not anyone's actual returns.</li></ul></div>
+    <div class="disc">Information, not advice. Past results say nothing certain about future ones.</div></div>`;
+  const pick=seg(g,[["Strong","Strong"],["Notable","Notable"],["All","All"]],"_rg");
+  if(!st.n) return head+pick+`<div class="empty">No ${esc(what)} are ${min} days old yet, so there is nothing to count.</div>`+how;
+  const list=rows.slice().sort(sort==="worst"?(x,y)=>x.d-y.d:sort==="new"?(x,y)=>byAdded(x.a,y.a):(x,y)=>y.d-x.d);
+  // one bar per signal, best to worst; bars are cut off at 40 points either way so one outlier cannot flatten the rest
+  const bs=rows.map(r=>r.d).sort((x,y)=>y-x), W=340, H=120, cap=.4, bw=W/bs.length;
+  const bars=bs.map((d,i)=>{ const h=Math.max(1.5,Math.min(Math.abs(d),cap)/cap*(H/2-4)); return `<rect x="${(i*bw+.6).toFixed(1)}" y="${(d>=0?H/2-h:H/2).toFixed(1)}" width="${Math.max(1,bw-1.2).toFixed(1)}" height="${h.toFixed(1)}" rx="1" fill="var(--${d>=0?"up":"down"})"/>`; }).join("");
+  const ahead=st.med>=0;
+  return head+pick+`
+    <div class="big" style="margin-top:10px">${st.beat}<span class="of"> of ${st.n}</span></div>
+    <div class="hsub">${esc(what)} did better than the S&amp;P 500 over the same days (${Math.round(st.beat/st.n*100)}%). The typical one is <b class="${ahead?"up":"down"}">${Math.abs(st.med*100).toFixed(1)} points ${ahead?"ahead":"behind"}</b>.</div>
+    <div class="card box"><b>Early days.</b><div class="hint" style="margin-top:4px">These signals are ${min} to ${oldest} days old. The research behind Insider looks at 6 to 12 months, and a tally this short${st.n<50?" and this small":""} can swing either way by chance.</div></div>
+    <svg class="recbars" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${bars}<line x1="0" x2="${W}" y1="${H/2}" y2="${H/2}" stroke="var(--line2)" stroke-width="1"/></svg>
+    <div class="hint">Each bar is one signal: how far it is ahead of the S&amp;P 500 (up) or behind it (down).</div>
+    <div class="kv" style="margin-top:14px"><div><div class="k">Signals counted</div><div class="v">${st.n}</div></div><div><div class="k">Beat the S&amp;P</div><div class="v">${st.beat} · ${Math.round(st.beat/st.n*100)}%</div></div><div><div class="k">Typical vs S&amp;P ${q("typical")}</div><div class="v ${ahead?"ok":"warn"}">${fmt.pct(st.med,1)}</div></div><div><div class="k">Average vs S&amp;P</div><div class="v ${st.avg>=0?"ok":"warn"}">${fmt.pct(st.avg,1)}</div></div></div>
+    <h2>Every result</h2>${seg(sort,[["best","Best first"],["worst","Worst first"],["new","Newest"]],"_rs")}
+    ${list.slice(0,80).map(r=>{ const a=r.a, p=a.perf; return `<button class="lrow rec" data-alert="${esc(a.id)}"><span class="l"><span class="tk">${esc(a.ticker||"—")}</span><span class="nm">${esc(a.name)}</span><span class="meta">${fmt.date(a.added_at||a.date)} · ${p.days} days · stock ${fmt.pct(p.ret,1)} · S&amp;P ${fmt.pct(p.spy,1)}</span></span><span class="rd ${r.d>=0?"up":"down"}">${fmt.pct(r.d,1)}<small>vs S&amp;P</small></span></button>`; }).join("")}
+    ${list.length>80?`<div class="hint" style="margin-top:10px">Showing 80 of ${list.length}. Change the order above to see the other end.</div>`:""}`+how;
 }
 function detailView(a, isCompany){
   const c=a.ctx||{}, sc=isCompany?a.score:a, p=a.perf||{};
@@ -666,7 +764,8 @@ function detailView(a, isCompany){
     <div class="row" style="gap:8px;flex-wrap:wrap;margin:18px 0 8px"><span class="kind ${KIND_CLASS(a)}">${KIND_LABEL(a)}</span>${scorePill(sc.score,sc.label)}${!isCompany&&a.revised?`<span class="pill Weak">corrected</span>`:""}</div>
     ${!isCompany&&a.added_at?`<div class="sub">Added to Insider ${esc(fmt.when(a.added_at))} (${fmt.ago(a.added_at)})</div>`:""}${!isCompany&&a.rescored?`<div class="sub">Filed ${esc(fmt.date(a.date))}. Flagged on ${esc(fmt.date(a.rescored))}, when older filings were re-scored under the current rules.</div>`:""}
     ${isCompany?"":revisedNote(a)}
-    <div class="sub" style="margin:2px 0 0">Information, not advice.</div>`;
+    <div class="sub" style="margin:2px 0 0">Information, not advice.</div>
+    ${whyLine(a, sc, isCompany)}`;
   if(isOpt(a)){
     const t=a.trade||{};
     return top + `
@@ -686,8 +785,8 @@ function detailView(a, isCompany){
       ${(a.filers||[]).length>1?`<div class="chips">${a.filers.map(f=>`<span class="chip"><b>${esc(f.name)}</b>${f.percent?` ${f.percent.toFixed(1)}%`:""}</span>`).join("")}</div>`:""}
       ${a.purpose?`<div class="sec">Stated purpose ${q("purpose")}</div><div class="quote">“${esc(a.purpose.slice(0,700))}${a.purpose.length>700?"…":""}”</div>`:""}</div>
     ${perfCard}
-    <h2>Why it scores ${sc.score} ${q("score")}</h2>${scoreCard(sc,{who:35,stake:20,fresh:15,purpose:15,how:30,cap:10},{who:"Who filed",stake:"Stake size",fresh:"New vs amended",purpose:"Stated purpose",how:"How the shares were acquired",cap:"Company size"})}
-    <h2>The read</h2><div class="card"><div class="take ${sc.label}"><b>${esc(sc.take?.headline||"")}</b><p>${esc(sc.take?.body||"")}</p></div><div class="facts" style="margin-top:10px"><span>Horizon <b>${esc(sc.take?.horizon||"6–18 months")}</b></span></div></div>
+    <h2>Why it scores ${sc.score} ${q("score")}</h2><div class="hint" style="margin:-4px 0 8px">Out of 100. For a 13D stake, 70 or more is Strong and is pushed to your phone; 45 to 69 is Notable.</div>${scoreCard(sc,{who:35,stake:20,fresh:15,purpose:15,how:30,cap:10},{who:"Who filed",stake:"Size of the stake",fresh:"New or an update",purpose:"Stated plans",how:"How the shares were bought",cap:"Company size"})}
+    <h2>What the research says</h2>${readCard(a, sc)}
     <h2>The company</h2><div class="card">${companyCard(a)}</div>
     ${filings?`<h2>Filings</h2><div class="card links" style="padding-top:8px">${filings}</div>`:""}
     <div class="disc">Information, not a recommendation. 13D data is the filer's own disclosure.</div></div>`;
@@ -697,8 +796,8 @@ function detailView(a, isCompany){
     <h2>What happened</h2><div class="card"><div class="lead" style="margin-top:0">${headline(hl)}</div>
       <div class="kv" style="margin-top:8px"><div><div class="k">Insiders paid</div><div class="v">${fmt.px(sc.avg_price)}</div></div><div><div class="k">Price now</div><div class="v">${fmt.px(c.price)}</div></div><div><div class="k">Buying window</div><div class="v" style="font-size:12.5px">${fmt.date(sc.first_trade)}${sc.last_trade!==sc.first_trade?" – "+fmt.date(sc.last_trade):""}</div></div><div><div class="k">Insiders ${q("cluster")}</div><div class="v">${sc.n_insiders}${sc.n_funds?` <span class="sub">+${sc.n_funds} fund</span>`:""}</div></div></div></div>
     ${perfCard}
-    <h2>Why it scores ${sc.score} ${q("score")}</h2>${scoreCard(sc,{cluster:40,role:20,size:30,cap:10,dip:10,penalty:-15},{cluster:"Cluster",role:"Role",size:"Size",cap:"Company size",dip:"Buying a drop",penalty:"Penalties"})}
-    <h2>The read</h2><div class="card"><div class="take ${sc.label}"><b>${esc(sc.take?.headline||"")}</b><p>${esc(sc.take?.body||"")}</p></div><div class="facts" style="margin-top:10px"><span>Horizon <b>${esc(sc.take?.horizon||"6–12 months")}</b></span><span>Studied edge <b>${esc(sc.take?.studied_edge||"")}</b></span></div></div>
+    <h2>Why it scores ${sc.score} ${q("score")}</h2><div class="hint" style="margin:-4px 0 8px">Out of 100. 65 or more is Strong and is pushed to your phone; 40 to 64 is Notable.</div>${scoreCard(sc,{cluster:40,role:20,size:30,cap:10,dip:10,penalty:-15},{cluster:"How many insiders",role:"Who bought",size:"How much",cap:"Company size",dip:"Bought after a fall",penalty:"Marks against"})}
+    <h2>What the research says</h2>${readCard(a, sc)}
     <h2>Who bought — tap a name</h2>${(sc.buyers||[]).map((b,i)=>insiderCard(b,i)).join("")}
     <h2>The company</h2><div class="card">${companyCard(a)}</div>
     ${sl?`<h2>Selling on the other side · 90 days</h2><div class="card">${sl.n?`<div class="lead" style="margin-top:0">${sl.n} open-market sale${sl.n===1?"":"s"} totalling <b class="num">${fmt.money(sl.value)}</b></div><div class="chips">${sl.sellers.map(w=>`<span class="chip"><b>${esc(w.role)}</b> ${esc(w.name)} · ${fmt.money(w.value)} · ${fmt.date(w.last)}</span>`).join("")}</div>`:`<div class="hint">No open-market insider sales recorded here in the last 90 days.</div>`}</div>`:""}
@@ -710,12 +809,12 @@ function render(){
   document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
   const pg=$("#page"), body=$("#pagebody"), main=$("#main");
   if(detail){
-    const key=detail.kind==="research" ? "r:"+detail.item.k+":"+detail.item.t : detail.kind+":"+detail.id, keep=pg.dataset.key===key?body.scrollTop:0;
+    const key=detail.kind==="research" ? "r:"+detail.item.k+":"+detail.item.t : detail.kind+":"+(detail.id||""), keep=pg.dataset.key===key?body.scrollTop:0;
     D._pp=null;
     const a = detail.kind==="alert" ? D.alerts.find(x=>x.id===detail.id)||{} : detail.kind==="company" ? D.companies[detail.id]||{} : null;
     const wait = waitFor(needs());      // the slim row has the name; the rest of the page arrives with the full file
-    body.innerHTML = detail.kind==="research" ? researchView(detail.item) : wait ? `<div class="detail"><div class="pname">${esc(a.name||"")}</div>${wait}</div>` : detailView(a, detail.kind==="company");
-    $("#ptitle").textContent = detail.kind==="research" ? detail.item.t : (a.ticker||"");
+    body.innerHTML = detail.kind==="research" ? researchView(detail.item) : detail.kind==="record"&&!wait ? recordView() : wait ? `<div class="detail"><div class="pname">${esc(a.name||"")}</div>${wait}</div>` : detailView(a, detail.kind==="company");
+    $("#ptitle").textContent = detail.kind==="research" ? detail.item.t : detail.kind==="record" ? "Track record" : (a.ticker||"");
     pg.dataset.key=key; body.scrollTop=keep; pg.classList.add("open"); pg.setAttribute("aria-hidden","false");
     if(D._mainTab!==tab) renderTab();
     bind(); if(D._pp) ppInit(D._pp);
