@@ -12,7 +12,7 @@ Selling is ignored on purpose; it has no reliable signal.
 from collections import defaultdict
 from datetime import date
 
-from edgar import looks_like_fund, role_of
+from edgar import looks_like_fund, price_check, role_of
 
 CLUSTER_DAYS = 30
 STRONG, NOTABLE = 65, 40
@@ -42,27 +42,46 @@ def person_key(b):
 def score_company(buys, ctx, today=None):
     """Score one company's recent open-market buys. Returns a dict with score, label, reasons, and the rolled-up facts."""
     today = today or date.today()
-    recent = [b for b in buys if (today - _d(b["trade_date"])).days <= CLUSTER_DAYS]
+    recent = [b for b in buys if 0 <= (today - _d(b["trade_date"])).days <= CLUSTER_DAYS]
     if not recent:
         return None
-    people = {}
+    # does each filing's price fit this stock? A typo is left out of every total; a different share class is kept
+    # (the dollars are real) but its per-share price is not averaged in.
+    typos, other_class = [], []
     for b in recent:
+        kind = price_check(b["price"], b["value"], ctx)
+        b.pop("suspect", None); b.pop("px_note", None)
+        if kind == "typo":
+            b["suspect"] = True
+            typos.append(b)
+        elif kind == "class":
+            b["px_note"] = True
+            other_class.append(b)
+    counted = [b for b in recent if not b.get("suspect")]
+    people = {}
+    for b in counted:
         k = person_key(b)
         p = people.setdefault(k, {"name": b["owner"]["name"], "role": role_of(b["owner"]), "shares": 0.0, "value": 0.0, "owned_after": 0.0,
                                   "fund": looks_like_fund(b["owner"]["name"]) and not b["owner"].get("officer") and not b["owner"].get("director"),
-                                  "plan": False, "direct": False, "first": b["trade_date"], "last": b["trade_date"], "buys": 0, "prices": []})
+                                  "plan": False, "direct": False, "first": b["trade_date"], "last": b["trade_date"], "buys": 0, "prices": [],
+                                  "placement": False, "with": []})
         p["shares"] += b["shares"]
         p["value"] += b["value"]
-        p["owned_after"] = max(p["owned_after"], b["owned_after"])
+        # everything they hold after the trade, across all their accounts on the form (older rows only know the one account)
+        p["owned_after"] = max(p["owned_after"], b.get("owned_total") or b["owned_after"])
         p["plan"] = p["plan"] or b["plan_10b5_1"]
         p["direct"] = p["direct"] or b["direct"]
+        p["placement"] = p["placement"] or bool(b.get("placement"))
         p["first"], p["last"] = min(p["first"], b["trade_date"]), max(p["last"], b["trade_date"])
         p["buys"] += 1
         p["prices"].append(b["price"])
+        for c in b.get("co_owners") or []:
+            if c["name"] not in p["with"]:
+                p["with"].append(c["name"])
     for p in people.values():
         before = max(p["owned_after"] - p["shares"], 0.0)
         p["stake_increase"] = (p["shares"] / before) if before > 0 else None      # None = started from zero
-        p["avg_price"] = round(sum(p["prices"]) / len(p["prices"]), 4)
+        p["avg_price"] = round(p["value"] / p["shares"], 4) if p["shares"] else 0  # what they actually paid per share
     humans = [p for p in people.values() if not p["fund"]]
     reasons, pts = [], {}
 
@@ -145,10 +164,21 @@ def score_company(buys, ctx, today=None):
     # a financing round, not open-market conviction: insiders taking a big slice of the company in one go
     cap_v = ctx.get("market_cap") or 0
     biggest = max((p["value"] for p in people.values()), default=0)
-    if (cap_v and total_value > 0.08 * cap_v) or biggest >= 15e6:
+    placed = sum(p["value"] for p in people.values() if p["placement"])
+    if placed and placed >= 0.5 * total_value:
+        if label == "Strong":
+            label = "Notable"
+        reasons.append(f"Bought from the company in a financing ({_money(placed)}; the filing shows a purchase agreement or shares sold with warrants), not on the open market: discounted")
+    elif (cap_v and total_value > 0.08 * cap_v) or biggest >= 15e6:
         if label == "Strong":
             label = "Notable"
         reasons.append(f"Looks like a private placement or offering ({_money(total_value)} vs a {_money(cap_v) if cap_v else 'small'} company) rather than open-market buying — discounted")
+    if typos:
+        reasons.append(f"{len(typos)} purchase row{'s' if len(typos) != 1 else ''} left out: the price in the filing (${typos[0]['price']:,.2f}) cannot be right for this stock, so its dollar amount is unreliable")
+    if other_class:
+        reasons.append("Some purchases are of a different share class or priced in another currency, so their per-share price is not comparable with the listed price")
+    if not counted:
+        label = "Weak"
     if "price" in ctx and not ctx["price"]:
         label = "Weak"
         reasons.append("No listed stock price found for this issuer (a fund, a private company or a non-traded REIT) — not actionable")
@@ -156,10 +186,16 @@ def score_company(buys, ctx, today=None):
         "score": score, "label": label, "points": pts, "reasons": reasons,
         "buyers": sorted(people.values(), key=lambda p: -p["value"]),
         "n_insiders": n, "n_funds": len(people) - n, "total_value": round(total_value, 2),
-        "first_trade": min(p["first"] for p in people.values()), "last_trade": max(p["last"] for p in people.values()),
-        "avg_price": round(sum(b["value"] for b in recent) / max(sum(b["shares"] for b in recent), 1), 4),
+        "first_trade": min(b["trade_date"] for b in recent), "last_trade": max(b["trade_date"] for b in recent),
+        "avg_price": _avg([b for b in counted if not b.get("px_note")]),
+        "n_left_out": len(typos),
         "take": take_for(label, n, best_role, ctx),
     }
+
+
+def _avg(rows):
+    sh = sum(b["shares"] for b in rows)
+    return round(sum(b["value"] for b in rows) / sh, 4) if sh else None
 
 
 def take_for(label, n, role, ctx):

@@ -83,26 +83,43 @@ def explain(rec):
             out.append("Notes say diversification")
         return out
 
-    if ins["kind"] == "stock" and px > 10_000 and val > 50_000_000:
-        # filers sometimes type the total or a wrong decimal into the per-share price box
-        return {"plain": f"{who} reported {'buying' if code == 'P' else 'selling' if code == 'S' else 'a transaction in'} {_n(sh)} shares of {tick} at a stated ${px:,.0f} a share — almost certainly a typo in the filing, so the dollar amount is unreliable.",
+    if ins["kind"] == "stock" and (rec.get("suspect") or (px > 10_000 and val > 50_000_000)):
+        # filers sometimes type the total or a wrong decimal into the per-share price box; `suspect` is set by the
+        # scanner when the price cannot fit the stock's own trading range
+        return {"plain": f"{who} reported {'buying' if code == 'P' else 'selling' if code == 'S' else 'a transaction in'} {_n(sh)} shares of {tick} at a stated ${px:,.2f} a share. That price does not fit this stock, so it is almost certainly a typo in the filing and the dollar amount is unreliable.",
                 "why": ["Check the filing before trusting the size"], "dir": "neutral", "bet": False, "suspect": True}
 
     if ins["kind"] == "stock":
-        before = after + sh if ad == "D" else max(after - sh, 0)
+        # what they hold across every account on the form, where the form says (older rows only know the one account)
+        total = rec.get("owned_total") or after
+        before = total + sh if ad == "D" else max(total - sh, 0)
         frac = (sh / before) if before else None
-        if code == "P" and ad == "A":
+        if code == "P" and ad == "A" and px > 0:
             direction, bet = "bullish", True
-            grew = f"; their stake grew {sh / before:.0%}" if before else "; a brand-new position"
-            plain = f"{who} bought {_n(sh)} shares of {tick} on the open market for {_money(val)} at ${px:,.2f} (now owns {_n(after)}{grew})."
-            why += note_reasons() or []
-            if not plan:
-                why.append("Spent their own cash at market price: the only insider trade type with a long research record of predicting returns")
-            if frac is not None and before and sh / before >= 0.5:
-                why.append("Large relative to what they already held, which signals conviction more than a token top-up")
+            grew = (f"; their stake grew {frac:.0%}" if frac >= 0.005 else "; under 1% more than they held") if before else "; their first shares"
+            if rec.get("placement"):
+                plain = f"{who} bought {_n(sh)} shares of {tick} directly from the company in a financing for {_money(val)} at ${px:,.2f} (now owns {_n(total)}{grew})."
+                why += note_reasons()
+                why.append("Bought in a placement or offering at a negotiated price, often with warrants attached: funding the company, not a purchase at the market price")
+            else:
+                plain = f"{who} bought {_n(sh)} shares of {tick} on the open market for {_money(val)} at ${px:,.2f}{' under a pre-set plan' if plan else ''} (now owns {_n(total)}{grew})."
+                why += note_reasons() or []
+                if not plan:
+                    why.append("Spent their own cash at market price: the only insider trade type with a long research record of predicting returns")
+                if frac is not None and frac >= 0.5:
+                    why.append("Large relative to what they already held, which signals conviction more than a token top-up")
+            if rec.get("px_note"):
+                why.append("Priced as a different share class or in another currency: the per-share price is not comparable with the listed price")
+        elif code == "P" and ad == "A":
+            plain = f"{who} acquired {_n(sh)} shares of {tick}; the filing gives no price, so this is not counted as a purchase."
+            why += note_reasons()
+        elif code == "S" and ad == "D" and rec.get("offering"):
+            plain = f"{who} sold {_n(sh)} shares of {tick} in a public offering run by underwriters for {_money(val)} at ${px:,.2f} (still owns {_n(total)}{(f'; sold {frac:.0%} of their stake' if frac >= 0.005 else '; under 1% of their stake') if frac else ''})."
+            why += note_reasons()
+            why.append("A planned sale through an offering at a price set for the deal, not selling into the market on a given day; common when a large early investor reduces its holding")
         elif code == "S" and ad == "D":
             direction = "neutral" if plan else "bearish"
-            plain = f"{who} sold {_n(sh)} shares of {tick} on the open market for {_money(val)} at ${px:,.2f}{' under a pre-set plan' if plan else ''} (still owns {_n(after)}{(f'; sold {frac:.0%} of their stake' if frac >= 0.005 else '; under 1% of their stake') if frac else ''})."
+            plain = f"{who} sold {_n(sh)} shares of {tick} on the open market for {_money(val)} at ${px:,.2f}{' under a pre-set plan' if plan else ''} (still owns {_n(total)}{(f'; sold {frac:.0%} of their stake' if frac >= 0.005 else '; under 1% of their stake') if frac else ''})."
             why += note_reasons()
             if not plan:
                 if frac is not None and frac >= 0.5:
@@ -170,7 +187,12 @@ def explain(rec):
     if ins["kind"] == "swap":
         long_ = ins["side"] == "long"
         opening = code == "P" or (ad == "A")
-        plain = f"{who} {'entered' if opening else 'closed'} an equity swap on {tick}: {'gains if it rises' if long_ else 'gains if it falls'}, {_n(sh)} units, {_money(val)}{f', ends {_date(rec.get('expires'))}' if rec.get('expires') else ''}."
+        ends = f", ends {_date(rec.get('expires'))}" if rec.get("expires") else ""
+        if opening and rec.get("roll"):
+            # the same filing closes a swap of the same size: an existing position carried forward, not a new one
+            plain = f"{who} renewed an existing equity swap on {tick} ({_n(sh)} units, about {_money(val)} of exposure{ends}): the same filing closes a swap of the same size, so nothing was added."
+            return {"plain": plain, "why": (note_reasons() + ["Carrying an existing position forward to a new end date; no new view on the stock"])[:3], "dir": "neutral", "bet": False}
+        plain = f"{who} {'entered' if opening else 'closed'} an equity swap on {tick}: {'gains if it rises' if long_ else 'gains if it falls'}, {_n(sh)} units, about {_money(val)} of exposure (not cash paid){ends}."
         direction = ("bullish" if long_ else "bearish") if opening else "neutral"
         why = note_reasons() + ["Swaps give stock exposure without owning shares — used by funds for size, privacy or financing"]
         return {"plain": plain, "why": why[:3], "dir": direction, "bet": opening and val > 0}

@@ -131,7 +131,7 @@ def save_seen(name, seen, today, keep_days=KEEP_SEEN_DAYS):
 
 KEEP = ("adsh", "filed", "trade_date", "code", "ad", "shares", "price", "value", "owned_after", "direct", "nature", "security", "plan_10b5_1", "company", "owner",
         "derivative", "exercise_price", "expires", "underlying", "underlying_shares",
-        "row", "co_owners", "amends", "owned_total", "date_fixed")
+        "row", "co_owners", "amends", "owned_total", "date_fixed", "placement", "offering", "suspect", "px_note", "roll")
 
 
 def compact(b):
@@ -161,7 +161,7 @@ def main():
     t0 = time.time()
     today = datetime.now(timezone.utc).date()
     seen = load_seen("seen.json", today)
-    buys = [b for b in clean_dates(load("buys.json", [])) if not b.get("derivative")]   # option/swap buys now live in flows as bets
+    buys = [b for b in clean_dates(load("buys.json", [])) if not b.get("derivative") and edgar.is_common(b.get("security", ""))]   # option/swap buys live in flows as bets; preferred stock is not a common-stock buy
     for b in buys:
         if "plain" not in b:
             explain.annotate(b)
@@ -232,6 +232,18 @@ def main():
             explain.annotate(f)
     have_f = {tkey(e) for e in flows}
     new_bets = []
+    # a swap opened in a filing that also closes swaps of about the same size is a renewal, not a new position
+    closed = {}
+    for e in new_events:
+        if e.get("derivative") and explain.instrument(e)["kind"] == "swap" and not (e.get("code") == "P" or e.get("ad") == "A"):
+            closed[e["adsh"]] = closed.get(e["adsh"], 0) + e["shares"]
+    opened = {}
+    for e in new_events:
+        if e.get("derivative") and explain.instrument(e)["kind"] == "swap" and (e.get("code") == "P" or e.get("ad") == "A"):
+            opened[e["adsh"]] = opened.get(e["adsh"], 0) + e["shares"]
+    for e in new_events:
+        if e.get("derivative") and e["adsh"] in opened and closed.get(e["adsh"], 0) >= 0.9 * opened[e["adsh"]] and explain.instrument(e)["kind"] == "swap":
+            e["roll"] = True
     for e in new_events + new_buys:
         tick = (e["company"].get("ticker") or "").upper()
         ex = explain.explain(e)
@@ -306,6 +318,8 @@ def main():
             continue
         if not sc:
             continue
+        for b in grp:
+            explain.annotate(b)                           # the scorer may have marked a row's price as wrong: say so in its sentence
         if not comp["ticker"] and ctx.get("ticker"):
             comp = dict(comp, ticker=ctx["ticker"])
         entry = {"ticker": comp["ticker"], "name": comp["name"], "cik": comp["cik"], "updated": today.isoformat(), "ctx": {k: v for k, v in ctx.items() if k != "history"},

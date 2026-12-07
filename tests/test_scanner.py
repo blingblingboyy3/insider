@@ -116,6 +116,33 @@ def test_job_titles():
     import explain
     assert explain.role({"officer": True, "title": "Vice President"}) == "VP"
 
+def test_wrong_prices_are_left_out_not_counted():
+    ctx = {"low_52w": 0.15, "high_52w": 0.60, "market_cap": 9.1e6, "price": 0.187, "tier": "micro"}
+    assert edgar.price_check(203.0, 3.2e9, ctx) == "typo" and edgar.price_check(0.203, 41720, ctx) == ""
+    assert edgar.price_check(3.59, 30000, {"low_52w": 28, "high_52w": 57, "market_cap": 1.3e10}) == "class"   # local shares vs the US listing
+    from datetime import date
+    buys = [r for r in _real("0001733547-26-000004", "2026-12-01") if edgar.is_open_market_buy(r)]            # LOOP: $203 typed for $0.203
+    sc = score.score_company(buys, ctx, date(2026, 12, 2))
+    assert sc["total_value"] < 5e6 and sc["n_left_out"] == 1 and any("cannot be right" in r for r in sc["reasons"])
+    import explain
+    assert "typo" in explain.explain(next(b for b in buys if b.get("suspect")))["plain"]
+
+def test_placements_offerings_and_preferred():
+    import explain
+    fbdt = [r for r in _real("0001213900-26-126592") if r["code"] == "P" and not r.get("derivative")]
+    assert fbdt[0]["placement"] and "directly from the company" in explain.explain(fbdt[0])["plain"]           # shares sold with warrants
+    ref = [r for r in _real("0001628280-26-077469") if r["code"] == "S"]
+    assert len(ref) == 1 and ref[0]["offering"] and "open market" not in explain.explain(ref[0])["plain"]       # one sale, an underwritten offering
+    bhr = _real("0001104659-26-133376")
+    assert any("referred" in r["security"] for r in bhr) and not any(edgar.is_open_market_buy(r) for r in bhr if "referred" in r["security"])
+    pltr = _real("0001211060-26-000012", "2026-11-24")[0]
+    assert "pre-set plan" in explain.explain(pltr)["plain"] and "first shares" not in explain.explain(pltr)["plain"]
+
+def test_stake_growth_uses_all_accounts():
+    from datetime import date
+    sc = score.score_company([r for r in _real("0001708035-26-000113") if edgar.is_open_market_buy(r)], {"tier": "small"}, date(2026, 12, 5))
+    assert 0.08 < sc["buyers"][0]["stake_increase"] < 0.09                                                      # ECVT: 8.4%, not 54%
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 if __name__ == "__main__":

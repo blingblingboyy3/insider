@@ -341,6 +341,16 @@ def parse_form4(xml_bytes, adsh="", filed=""):
         if typo:
             rec["date_fixed"] = typo
         recs.append(rec)
+    # shares bought together with warrants, or under a purchase agreement, were bought from the company in a
+    # financing: code P, but not an open-market purchase. Shares sold through underwriters are not a market sale either.
+    warrant_days = {r["trade_date"] for r in recs if r.get("derivative") and r.get("ad") == "A" and "warrant" in r["security"].lower()}
+    for r in recs:
+        if r.get("derivative"):
+            continue
+        if r["code"] == "P" and (r["trade_date"] in warrant_days or PLACEMENT_RE.search(r["notes"])):
+            r["placement"] = True
+        if r["code"] == "S" and OFFERING_RE.search(r["notes"]):
+            r["offering"] = True
     return recs
 
 
@@ -468,7 +478,30 @@ def role_of(owner):
 
 def is_open_market_buy(rec):
     """Common stock bought on the open market. Derivatives (options, swaps) are handled as 'bets' in explain.py."""
-    return rec["code"] == "P" and rec["ad"] == "A" and rec["shares"] > 0 and rec["price"] > 0 and not rec.get("derivative")
+    return rec["code"] == "P" and rec.get("ad") == "A" and rec["shares"] > 0 and rec["price"] > 0 and not rec.get("derivative") and is_common(rec.get("security", ""))
+
+
+def is_common(security):
+    """Ordinary shares, as opposed to preferred stock, notes or bonds (which trade at unrelated prices and say less)."""
+    return not re.search(r"prefer|\bpfd\b|\bnotes?\b|debenture|\bbonds?\b", (security or "").lower())
+
+
+OFFERING_RE = re.compile(r"underwrit|public offering|secondary offering|registered (?:direct )?offering|selling (?:stock|share)holder", re.I)
+PLACEMENT_RE = re.compile(r"private placement|securities purchase agreement|subscription agreement|registered direct|\bpipe\b|"
+                          r"purchased? (?:directly )?from the (?:issuer|company)|public offering|underwrit", re.I)
+
+
+def price_check(price, value, ctx):
+    """Does a filing's per-share price fit the stock? Returns "" (fine), "class" (a different share class or currency:
+    the dollars are probably right, the per-share price is not comparable) or "typo" (cannot be right: leave the row out
+    of totals). Filers do mistype: $203 for $0.203 turned a $3M purchase into $3.2B."""
+    lo, hi, cap = ctx.get("low_52w"), ctx.get("high_52w"), ctx.get("market_cap")
+    if not price or not lo or not hi:
+        return ""
+    off = price > 5 * hi or price < 0.2 * lo
+    if price > 20 * hi or price < lo / 100 or (off and cap and value > 0.5 * cap) or (cap and value > cap):
+        return "typo"
+    return "class" if off else ""
 
 
 def is_open_market_sale(rec):
