@@ -506,7 +506,8 @@ def price_check(price, value, ctx):
     if not price or not lo or not hi:
         return ""
     off = price > 5 * hi or price < 0.2 * lo
-    if price > 20 * hi or price < lo / 100 or (off and cap and value > 0.5 * cap) or (cap and value > cap):
+    # (never judged on company size alone: the share count behind it is often stale for a newly listed company)
+    if price > 20 * hi or price < lo / 100 or (off and cap and value > 0.5 * cap):
         return "typo"
     return "class" if off else ""
 
