@@ -21,6 +21,8 @@ jobs:
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # the branch as it is when the run starts, not when it was queued: a queued scan must build on the previous scan's saved results
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
