@@ -40,6 +40,7 @@ BET_STRONG = 1_000_000
 DEFAULT_WATCH = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "AMD", "NFLX", "PLTR", "JPM"]
 MAX_PUSHES_PER_RUN = 5
 REALERT_GAP_DAYS = 30
+KEEP_SEEN_DAYS = 21            # how long a filing stays on the "already read" list; must cover the longest look-back
 
 
 def load(name, default):
@@ -103,6 +104,24 @@ def save(name, obj):
     (DATA / name).write_text(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
 
 
+def load_seen(name, today):
+    """{accession: filing date} for filings already read. Stored grouped by date so old days can be dropped; the
+    old format was a bare list capped by sort order, which threw away recent filings once it filled up."""
+    raw = load(name, {})
+    if isinstance(raw, list):
+        raw = {today.isoformat(): raw}                    # no dates on file: they all age out together
+    return {a: d for d, ids in raw.items() for a in ids}
+
+
+def save_seen(name, seen, today, keep_days=KEEP_SEEN_DAYS):
+    cut = (today - timedelta(days=keep_days)).isoformat()
+    by = {}
+    for a, d in seen.items():
+        if d >= cut:
+            by.setdefault(d, []).append(a)
+    save(name, {d: sorted(v) for d, v in sorted(by.items())})
+
+
 KEEP = ("adsh", "filed", "trade_date", "code", "ad", "shares", "price", "value", "owned_after", "direct", "nature", "security", "plan_10b5_1", "company", "owner",
         "derivative", "exercise_price", "expires", "underlying", "underlying_shares")
 
@@ -131,7 +150,7 @@ def main():
     args = ap.parse_args()
     t0 = time.time()
     today = datetime.now(timezone.utc).date()
-    seen = set(load("seen.json", []))
+    seen = load_seen("seen.json", today)
     buys = [b for b in clean_dates(load("buys.json", [])) if not b.get("derivative")]   # option/swap buys now live in flows as bets
     for b in buys:
         if "plain" not in b:
@@ -177,7 +196,7 @@ def main():
                 log["errors"] += 1
                 print("skip", f["adsh"], e)
                 continue
-            seen.add(f["adsh"])
+            seen[f["adsh"]] = (f.get("filed") or "")[:10] or today.isoformat()
             log["new"] += 1
             new_buys += [r for r in recs if edgar.is_open_market_buy(r)]
             new_events += [r for r in recs if not edgar.is_open_market_buy(r)]
@@ -337,7 +356,7 @@ def main():
 
     # 3b. big money: new 13D stakes ------------------------------------------------------------------
     stakes = load("stakes.json", [])
-    seen13 = set(load("seen13d.json", []))
+    seen13 = load_seen("seen13d.json", today)
     if not args.fixtures:
         try:
             f13 = bigmoney.recent_13d(since, today)
@@ -353,9 +372,9 @@ def main():
             except Exception as e:  # noqa: BLE001
                 print("skip 13D", f["adsh"], e)
                 log["errors"] += 1
-                seen13.add(f["adsh"])
+                seen13[f["adsh"]] = (f.get("filed") or "")[:10] or today.isoformat()
                 continue
-            seen13.add(f["adsh"])
+            seen13[f["adsh"]] = (f.get("filed") or "")[:10] or today.isoformat()
             # the subject company: the search hit lists it as "Name  (TICK)  (CIK n)"; match on the XML's issuerCIK, else the non-filer name
             parsed = []
             for n in f["names"]:
@@ -402,7 +421,7 @@ def main():
                 log["alerts"].append(f"13D {comp['ticker'] or comp['name'][:12]} {sc['label']} {sc['score']}")
         stakes = [x for x in stakes if x["filed"] >= (today - timedelta(days=KEEP_ALERTS_DAYS)).isoformat()]
         save("stakes.json", stakes)
-        save("seen13d.json", sorted(seen13)[-20000:])
+        save_seen("seen13d.json", seen13, today, max(KEEP_SEEN_DAYS, args.days + 3))
         for a in [p for p in pushes if p.get("kind") == "13d" and p["label"] == "Strong"][:MAX_PUSHES_PER_RUN]:
             try:
                 notify.send(notify.stake_text(a), repo, token, dry=args.dry)
@@ -469,8 +488,7 @@ def main():
                 continue
 
     # 5. write ---------------------------------------------------------------------------------------
-    seen_list = sorted(seen)[-20000:]
-    save("seen.json", seen_list)
+    save_seen("seen.json", seen, today, max(KEEP_SEEN_DAYS, args.days + 3))
     save("buys.json", buys)
     save("alerts.json", alerts)
     save("companies.json", companies)

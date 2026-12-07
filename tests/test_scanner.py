@@ -28,5 +28,29 @@ def test_run_offline(tmp_path):
     alerts = json.loads((data / "alerts.json").read_text())
     assert any(a["ticker"] == "HRBR" and a["label"] == "Strong" for a in alerts)
 
+def _run_module(data):
+    import importlib, os
+    os.environ["INSIDER_DATA"] = str(data)
+    import run
+    return importlib.reload(run)
+
+def test_seen_list_drops_old_days_not_recent_filings():
+    import tempfile
+    from datetime import date
+    data = Path(tempfile.mkdtemp()); run = _run_module(data)
+    today = date(2026, 12, 7)
+    # old format: a bare list. Low-numbered and high-numbered filer ids must both survive.
+    (data / "seen.json").write_text(json.dumps(["0000001111-26-000001", "0009999999-26-000001"]))
+    seen = run.load_seen("seen.json", today)
+    seen["0000002222-26-000009"] = "2026-12-06"
+    seen["0000003333-26-000009"] = "2026-11-01"          # older than the keep window: dropped
+    run.save_seen("seen.json", seen, today)
+    again = run.load_seen("seen.json", today)
+    assert set(again) == {"0000001111-26-000001", "0009999999-26-000001", "0000002222-26-000009"}
+
+TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+
 if __name__ == "__main__":
-    test_parse_and_filter(); test_cluster_scores_strong_and_fund_scores_weak(); test_run_offline(None); print("all good")
+    for t in TESTS:
+        t(None) if t.__code__.co_argcount else t()
+    print("all good")
