@@ -48,6 +48,8 @@ def score_company(buys, ctx, today=None):
     # does each filing's price fit this stock? A typo is left out of every total; a different share class is kept
     # (the dollars are real) but its per-share price is not averaged in.
     typos, other_class = [], []
+    if (ctx.get("market_cap") or 0) < 1e6:
+        ctx = dict(ctx, market_cap=None)
     for b in recent:
         kind = price_check(b["price"], b["value"], ctx)
         b.pop("suspect", None); b.pop("px_note", None)
@@ -163,6 +165,8 @@ def score_company(buys, ctx, today=None):
         reasons.append(f"Held to Weak: only {_money(human_value)} combined")
     # a financing round, not open-market conviction: insiders taking a big slice of the company in one go
     cap_v = ctx.get("market_cap") or 0
+    if cap_v < 1e6:
+        cap_v = 0                                         # a "$630 company" is a stale share count, not a size
     biggest = max((p["value"] for p in people.values()), default=0)
     placed = sum(p["value"] for p in people.values() if p["placement"])
     if placed and placed >= 0.5 * total_value:

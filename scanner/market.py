@@ -123,6 +123,8 @@ def context(ticker, cik):
     hist = price_history(ticker) if ticker else []
     now = hist[-1][1] if hist else None
     shares = shares_outstanding(cik) if cik else None
+    if shares and shares < 100_000:
+        shares = None                                     # a placeholder count (100, 1,000) from before the company listed: not real
     cap = (now * shares) if (now and shares) else (yahoo_cap(ticker) if ticker else None)
     hi = max((c for _, c in hist), default=None)
     lo = min((c for _, c in hist), default=None)
