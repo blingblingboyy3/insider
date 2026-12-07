@@ -74,6 +74,38 @@ def test_pushes_are_queued_then_sent_once():
     assert json.loads((data / "outbox.json").read_text()) == []
     assert len(json.loads((data / "pushlog.json").read_text())) == 1
 
+REAL = ROOT / "tests/real"       # real SEC filings that the app once got wrong
+
+def _real(adsh, filed="2026-12-05"):
+    return edgar.parse_form4((REAL / f"{adsh}.xml").read_bytes(), adsh=adsh, filed=filed)
+
+def test_joint_filing_is_one_trade_with_co_filers():
+    recs = _real("0001012975-26-001116")                  # PLBY: one holder, four names on the form
+    assert len(recs) == 3 and recs[0]["owner"]["name"] == "Gattyan Gyorgy" and len(recs[0]["co_owners"]) == 3
+
+def test_same_trade_on_two_forms_counts_once():
+    both = [r for a in ("0001213900-26-126612", "0001213900-26-126614") for r in _real(a) if edgar.is_open_market_buy(r)]
+    one = edgar.collapse(both)                             # JBS: two brothers, one shared fund, one purchase
+    assert len(both) == 2 and len(one) == 1 and one[0]["co_owners"][0]["name"].startswith("Batista")
+    assert len(edgar.collapse(one)) == 1
+
+def test_look_alike_rows_in_one_filing_are_all_kept():
+    import tempfile
+    sales = [r for r in _real("0001596532-26-000316") if r["code"] == "S"]     # ANET: two children's trusts, same size and price
+    run = _run_module(Path(tempfile.mkdtemp()))
+    assert len(sales) == 5 and len({run.tkey(r) for r in sales}) == 5 and len(edgar.collapse(sales)) == 5
+
+def test_trade_date_after_filing_date_is_corrected():
+    recs = _real("0000912282-26-001553", filed="2026-11-25")                   # BGDE: filer typed Dec 24 for a Nov trade
+    assert all(r["trade_date"] <= "2026-11-25" for r in recs) and [r.get("date_fixed") for r in recs].count("2026-12-24") == 1
+
+def test_total_holdings_and_plan_box():
+    assert _real("0001708035-26-000113")[0]["owned_total"] == 277498.0          # ECVT: 61,500 in one account + 215,998 direct
+    pltr = _real("0001211060-26-000012", filed="2026-11-24")
+    assert all(r["plan_10b5_1"] for r in pltr) and pltr[0]["owned_total"] > 60_000_000
+    assert edgar.is_plan("sold under a Rule 10b-5 trading plan") and edgar.is_plan("", box=True)
+    assert not edgar.is_plan("This sale was not made pursuant to a Rule 10b5-1 plan")
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 if __name__ == "__main__":

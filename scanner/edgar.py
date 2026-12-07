@@ -210,8 +210,30 @@ def _num(s, default=0.0):
         return default
 
 
+PLAN_RE = re.compile(r"10b[-\u2010\u2011\s]?5(?:[-\u2010\u2011\s]?1)?\b", re.I)
+NOT_PLAN_RE = re.compile(r"\bnot\b[^.;]{0,60}10b[-\u2010\u2011\s]?5", re.I)
+
+
+def is_plan(notes, box=False):
+    """A pre-scheduled (Rule 10b5-1) trade: the form's own tick-box, or the footnotes saying so. Footnotes that say a
+    trade was NOT under a plan are common and must not count."""
+    if NOT_PLAN_RE.search(notes or ""):
+        return False
+    return bool(box or PLAN_RE.search(notes or ""))
+
+
+def owner_rank(o):
+    """Which name leads when several file one form together: a named officer/director first, then any person,
+    then entities. The others are kept as co-filers, not counted as extra insiders."""
+    person = not looks_like_fund(o.get("name", ""))
+    insider = bool(o.get("officer") or o.get("director"))
+    return 3 if (person and insider) else 2 if person else 1 if insider else 0
+
+
 def parse_form4(xml_bytes, adsh="", filed=""):
-    """Every transaction in a Form 4 as a list of plain records (one per owner × transaction)."""
+    """Every transaction in a Form 4 as a list of plain records: one per transaction. When several people or
+    entities file the form together (a fund, its manager, its owner) the trade is still one trade: the lead filer
+    is `owner`, the rest are listed in `co_owners`."""
     root = ET.fromstring(xml_bytes)
     if root.tag != "ownershipDocument":
         return []
@@ -229,50 +251,135 @@ def parse_form4(xml_bytes, adsh="", filed=""):
                        "director": _t(rel, "isDirector") in ("1", "true"), "officer": _t(rel, "isOfficer") in ("1", "true"),
                        "ten_percent": _t(rel, "isTenPercentOwner") in ("1", "true"), "other": _t(rel, "isOther") in ("1", "true"),
                        "title": title, "other_text": _t(rel, "otherText")})
+    if not owners:
+        return []
+    lead = max(owners, key=owner_rank)                      # ties keep the form's own order
+    co = [{"name": o["name"], "cik": o["cik"]} for o in owners if o is not lead]
     period = _date(_t(root, "periodOfReport"))
+    filed_d = _date(filed) or period
+    amends = _t(root, "documentType").upper().endswith("/A")
+    box = _t(root, "aff10b5One").lower() in ("1", "true")
+
+    def trade_date(tx):
+        """The date on the row. A date after the filing date cannot be right (a typo): use the form's own report
+        date instead and say so."""
+        d = _date(_t(tx, "transactionDate/value")) or period
+        try:
+            datetime.strptime(d, "%Y-%m-%d")
+        except ValueError:
+            return (period if period and period <= filed_d else filed_d), d
+        if filed_d and d > filed_d:
+            return (period if period and period <= filed_d else filed_d), d
+        return d, None
+
+    # what the filer holds in each security after this form, across every account listed on it (direct, trusts, IRAs…)
+    lines = {}
+    table = root.find("nonDerivativeTable")
+    for n, row in enumerate(list(table) if table is not None else []):
+        sec = _t(row, "securityTitle/value")
+        own = row.find("ownershipNature")
+        # an account is told apart by direct/indirect, its description and the footnotes on it ("See footnote" x 5 is 5 accounts);
+        # a holdings row (no trade) is always its own account
+        line = (sec, _t(own, "directOrIndirectOwnership/value").upper(), _t(own, "natureOfOwnership/value"),
+                tuple(f.get("id") for f in own.iter("footnoteId")) if own is not None else (), n if row.tag == "nonDerivativeHolding" else -1)
+        lines[line] = _num(_t(row, "postTransactionAmounts/sharesOwnedFollowingTransaction/value"))
+    held = {}
+    for (sec, *_), n in lines.items():
+        held[sec] = held.get(sec, 0.0) + n
+
     recs = []
-    for tx in root.findall("nonDerivativeTable/nonDerivativeTransaction"):
+    for i, tx in enumerate(root.findall("nonDerivativeTable/nonDerivativeTransaction")):
         notes = " ".join(foot.get(fid.get("id"), "") for fid in tx.iter("footnoteId"))
         shares = _num(_t(tx, "transactionAmounts/transactionShares/value"))
         price = _num(_t(tx, "transactionAmounts/transactionPricePerShare/value"))
+        sec = _t(tx, "securityTitle/value")
+        when, typo = trade_date(tx)
         rec = {
-            "adsh": adsh, "filed": _date(filed) or period, "trade_date": _date(_t(tx, "transactionDate/value")) or period,
-            "security": _t(tx, "securityTitle/value"), "code": _t(tx, "transactionCoding/transactionCode").upper(),
-            "form_type": _t(tx, "transactionCoding/transactionFormType"),
+            "adsh": adsh, "row": f"n{i}", "filed": filed_d, "trade_date": when,
+            "security": sec, "code": _t(tx, "transactionCoding/transactionCode").upper(),
             "ad": _t(tx, "transactionAmounts/transactionAcquiredDisposedCode/value").upper(),
             "shares": shares, "price": price, "value": round(shares * price, 2),
             "owned_after": _num(_t(tx, "postTransactionAmounts/sharesOwnedFollowingTransaction/value")),
+            "owned_total": held.get(sec, 0.0),
             "direct": _t(tx, "ownershipNature/directOrIndirectOwnership/value").upper() != "I",
             "nature": _t(tx, "ownershipNature/natureOfOwnership/value"),
-            "notes": notes, "plan_10b5_1": bool(re.search(r"10b5-1", notes, re.I)),
-            "company": company,
+            "notes": notes, "plan_10b5_1": is_plan(notes, box),
+            "company": company, "owner": lead,
         }
-        for o in owners:
-            recs.append(dict(rec, owner=o))
+        if co:
+            rec["co_owners"] = co
+        if amends:
+            rec["amends"] = True
+        if typo:
+            rec["date_fixed"] = typo
+        recs.append(rec)
     # derivatives: options, warrants, RSUs — exercises, grants, conversions. Context, never a buy signal.
-    for tx in root.findall("derivativeTable/derivativeTransaction"):
+    for i, tx in enumerate(root.findall("derivativeTable/derivativeTransaction")):
         notes = " ".join(foot.get(fid.get("id"), "") for fid in tx.iter("footnoteId"))
         shares = _num(_t(tx, "transactionAmounts/transactionShares/value"))
         price = _num(_t(tx, "transactionAmounts/transactionPricePerShare/value"))
+        when, typo = trade_date(tx)
         rec = {
-            "adsh": adsh, "filed": _date(filed) or period, "trade_date": _date(_t(tx, "transactionDate/value")) or period, "derivative": True,
+            "adsh": adsh, "row": f"d{i}", "filed": filed_d, "trade_date": when, "derivative": True,
             "security": _t(tx, "securityTitle/value"), "code": _t(tx, "transactionCoding/transactionCode").upper(),
-            "form_type": _t(tx, "transactionCoding/transactionFormType"),
             "ad": _t(tx, "transactionAmounts/transactionAcquiredDisposedCode/value").upper(),
             "shares": shares, "price": price, "value": round(shares * price, 2),
             "exercise_price": _num(_t(tx, "conversionOrExercisePrice/value")),
-            "exercisable": _date(_t(tx, "exerciseDate/value")), "expires": _date(_t(tx, "expirationDate/value")),
+            "expires": _date(_t(tx, "expirationDate/value")),
             "underlying": _t(tx, "underlyingSecurity/underlyingSecurityTitle/value"),
             "underlying_shares": _num(_t(tx, "underlyingSecurity/underlyingSecurityShares/value")),
             "owned_after": _num(_t(tx, "postTransactionAmounts/sharesOwnedFollowingTransaction/value")),
             "direct": _t(tx, "ownershipNature/directOrIndirectOwnership/value").upper() != "I",
             "nature": _t(tx, "ownershipNature/natureOfOwnership/value"),
-            "notes": notes, "plan_10b5_1": bool(re.search(r"10b5-1", notes, re.I)),
-            "company": company,
+            "notes": notes, "plan_10b5_1": is_plan(notes, box),
+            "company": company, "owner": lead,
         }
-        for o in owners:
-            recs.append(dict(rec, owner=o))
+        if co:
+            rec["co_owners"] = co
+        if amends:
+            rec["amends"] = True
+        if typo:
+            rec["date_fixed"] = typo
+        recs.append(rec)
     return recs
+
+
+def trade_sig(r):
+    """What makes two stored rows the same trade, whoever reported it."""
+    return (r["company"].get("cik"), r["trade_date"], r.get("code"), r.get("ad"), r["shares"], r["price"], r.get("owned_after"),
+            r.get("security", ""), r.get("nature", ""), bool(r.get("derivative")), r.get("exercise_price"), r.get("expires"))
+
+
+def collapse(rows):
+    """One row per trade. Folds together (a) the same trade stored once per joint filer by older versions of this
+    scanner, (b) the same trade reported on separate forms by people who share the holding, and (c) originals that a
+    later amended form (4/A) restates. Safe to run every time."""
+    who = lambda r: (r["owner"].get("cik") or r["owner"].get("name", "")).lower()
+    out, first = [], {}
+    for r in sorted(rows, key=lambda r: r.get("filed", "")):          # stable: the original filing leads
+        sig = trade_sig(r)
+        f = first.get(sig)
+        if f is None or (f["adsh"] == r["adsh"] and f.get("row") and r.get("row") and f["row"] != r["row"]):
+            first.setdefault(sig, r)
+            out.append(r)
+            continue
+        if who(f) != who(r):                                          # same trade, another name on it
+            names = {c["name"] for c in f.get("co_owners", [])} | {f["owner"]["name"]}
+            extra = [{"name": r["owner"]["name"], "cik": r["owner"].get("cik", "")}] + list(r.get("co_owners", []))
+            if owner_rank(r["owner"]) > owner_rank(f["owner"]):
+                extra.append({"name": f["owner"]["name"], "cik": f["owner"].get("cik", "")})
+                f["owner"] = r["owner"]
+                f.pop("plain", None)                                  # the sentence names the role: rebuild it
+            f["co_owners"] = f.get("co_owners", []) + [c for c in extra if c["name"] not in names and c["name"] != f["owner"]["name"]]
+            seen_n = set()
+            f["co_owners"] = [c for c in f["co_owners"] if c["name"] != f["owner"]["name"] and not (c["name"] in seen_n or seen_n.add(c["name"]))]
+    amended = {(r["company"].get("cik"), who(r), r["trade_date"], r.get("code"), r.get("security", ""), bool(r.get("derivative"))): r for r in out if r.get("amends")}
+    if amended:
+        def restated(r):
+            a = amended.get((r["company"].get("cik"), who(r), r["trade_date"], r.get("code"), r.get("security", ""), bool(r.get("derivative"))))
+            return bool(a) and not r.get("amends") and a["adsh"] != r["adsh"] and r.get("filed", "") <= a.get("filed", "")
+        out = [r for r in out if not restated(r)]
+    return out
 
 
 CODES = {"P": "Open-market purchase", "S": "Open-market sale", "A": "Grant / award", "M": "Option exercise", "F": "Tax withholding",
@@ -322,7 +429,8 @@ def insider_history(owner_cik, issuer_cik, months=12, limit=10):
         try:
             xml = filing_xml({"cik": owner_cik, "adsh": f["adsh"], "file": ""})
             recs += [r for r in parse_form4(xml, adsh=f["adsh"], filed=f["filed"])
-                     if r["company"]["cik"] == str(issuer_cik).lstrip("0") and (r["owner"].get("cik") or "").lstrip("0") == str(owner_cik).lstrip("0")]
+                     if r["company"]["cik"] == str(issuer_cik).lstrip("0")
+                     and str(owner_cik).lstrip("0") in [(o.get("cik") or "").lstrip("0") for o in [r["owner"]] + r.get("co_owners", [])]]
         except Exception:  # noqa: BLE001
             continue
     return recs
@@ -355,7 +463,9 @@ def is_open_market_sale(rec):
 
 
 def looks_like_fund(name):
-    return bool(re.search(r"\b(l\.?p\.?|llc|l\.l\.c\.|fund|capital|partners|holdings|management|advisors|trust|ventures|investments?|group inc)\b", name.lower()))
+    """A company, fund or trust rather than a person."""
+    return bool(re.search(r"\b(l\.?p\.?|llc|l\.l\.c\.|fund|capital|partners|holdings?|management|advisors|trust|ventures|investments?|group inc"
+                          r"|inc|corp|corporation|ltd|limited|plc|gmbh|ag|n\.?v|b\.?v|s\.?a|s\.?a\.? ?r\.?l|sarl|scsp|s\.?c\.?a|company|co|associates|foundation|enterprises|l\.?l\.?p)\b\.?", name.lower()))
 
 
 def window(days):

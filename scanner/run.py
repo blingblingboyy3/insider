@@ -130,7 +130,8 @@ def save_seen(name, seen, today, keep_days=KEEP_SEEN_DAYS):
 
 
 KEEP = ("adsh", "filed", "trade_date", "code", "ad", "shares", "price", "value", "owned_after", "direct", "nature", "security", "plan_10b5_1", "company", "owner",
-        "derivative", "exercise_price", "expires", "underlying", "underlying_shares")
+        "derivative", "exercise_price", "expires", "underlying", "underlying_shares",
+        "row", "co_owners", "amends", "owned_total", "date_fixed")
 
 
 def compact(b):
@@ -143,6 +144,8 @@ def compact(b):
 
 
 def tkey(b):
+    if b.get("row"):
+        return (b["adsh"], b["row"])                      # its place in the filing: two look-alike rows stay two rows
     return (b["adsh"], b["owner"].get("cik") or b["owner"].get("name"), b["trade_date"], b.get("code"), b["shares"], b.get("security", ""), bool(b.get("derivative")))
 
 
@@ -217,7 +220,7 @@ def main():
             buys.append(compact(b))
             have.add(tkey(b))
     cutoff = (today - timedelta(days=KEEP_BUYS_DAYS)).isoformat()
-    buys = [b for b in buys if b["trade_date"] >= cutoff]
+    buys = [explain.annotate(b) if "plain" not in b else b for b in edgar.collapse(b for b in buys if b["trade_date"] >= cutoff)]
     # context events: only for companies that have a buy on file (keeps the file small), 120 days
     events = clean_dates(load("events.json", []))
     # flows: every big open-market sale anywhere, and every transaction at a watchlist company — so a company in the
@@ -266,6 +269,7 @@ def main():
         except Exception as e:  # noqa: BLE001
             print("watchlist sync failed:", e)
     flows = [f for f in flows if f["trade_date"] >= fcut and (f.get("watch") or (f["value"] >= BIG_SALE and not f.get("suspect")) or (f.get("bet") and f.get("derivative") and f["value"] >= BET_KEEP))]
+    flows = [explain.annotate(f) if "plain" not in f else f for f in edgar.collapse(flows)]
     for f in flows:
         f["watch"] = (f["company"].get("ticker") or "").upper() in watch
     buy_cos = {b["company"]["cik"] for b in buys}
@@ -274,7 +278,7 @@ def main():
         if e["company"]["cik"] in buy_cos and tkey(e) not in have_e and e.get("trade_date", "") >= cutoff:
             events.append(compact(e))
             have_e.add(tkey(e))
-    events = [e for e in events if e["company"]["cik"] in buy_cos and e["trade_date"] >= cutoff]
+    events = [explain.annotate(e) if "plain" not in e else e for e in edgar.collapse(e for e in events if e["company"]["cik"] in buy_cos and e["trade_date"] >= cutoff)]
     people = load("people.json", {})
 
     # 3. score every company that got a new buy -----------------------------------------------------
