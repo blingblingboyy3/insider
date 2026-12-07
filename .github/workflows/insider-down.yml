@@ -1,0 +1,35 @@
+name: insider-down
+# Started by the Cloudflare Worker in cloudflare/insider-watchdog.js when no scan has finished for 45 minutes.
+# It only sends one push to the registered phones. It reads no filings and changes no data.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Minutes since the last finished scan"
+        default: "45"
+permissions:
+  issues: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pywebpush
+      - env:
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          python - <<'PY'
+          import os, re, sys
+          sys.path.insert(0, "scanner"); import notify
+          m = int(re.sub(r"\D", "", os.environ.get("MINUTES") or "") or 45)
+          gap = f"{m} minutes" if m < 120 else f"{round(m / 60)} hours"
+          msg = {"title": "Insider is down", "tag": "insider-down", "url": "./",
+                 "body": f"No scan has finished for {gap}. Scans normally run every 10 minutes, so new filings are not being read. You'll get this again every 6 hours until scans resume."}
+          print("delivered to", notify.send(msg, os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]), "device(s)")
+          PY

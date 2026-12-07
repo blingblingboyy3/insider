@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>insider-watchdog tests</title><pre id="out">running…</pre>
+<script type="module">
+// Open through tests/dev_server.py:  http://127.0.0.1:8765/tests/watchdog.html   (no network: everything is faked)
+import w, { due, check } from "../cloudflare/insider-watchdog.js";
+const R = [], ok = (name, cond, got) => R.push({ name, pass: !!cond, got });
+const NOW = Date.parse("2026-12-07T12:00:00Z");
+const env = (minsAgo, { token = "t", status = 204 } = {}) => { const calls = []; return { calls, NOW, GITHUB_TOKEN: token,
+  FETCH: async (url, init = {}) => { calls.push({ url: String(url), init });
+    if (String(url).includes("summary.json")) return new Response(JSON.stringify({ updated: new Date(NOW - minsAgo * 60000).toISOString() }));
+    return new Response(status === 204 ? null : "Bad credentials", { status }); } }; };
+ok("healthy: quiet", !due(8) && !due(44.9));
+ok("down: alerts once when 45 min is crossed", due(45) && due(54.9) && !due(55) && !due(200));
+ok("still down: again every 6 hours", due(405) && due(414) && !due(415) && due(765));
+ok("unknown age: quiet", !due(null));
+let e = env(9), r = await check(e); ok("healthy run starts nothing", !r.down && !r.alerted && e.calls.length === 1, r);
+e = env(50); r = await check(e);
+ok("down run starts insider-down once", r.down && r.alerted && e.calls.length === 2 && e.calls[1].url.endsWith("/actions/workflows/insider-down.yml/dispatches") && JSON.parse(e.calls[1].init.body).inputs.minutes === "50", r);
+ok("it sends its own token", e.calls[1].init.headers.Authorization === "Bearer t");
+e = env(50, { status: 401 }); r = await check(e); ok("a dead token is reported, not hidden", !r.alerted && /401/.test(r.note), r);
+e = env(50, { token: "" }); r = await check(e); ok("no token: says so", !r.alerted && /not set/.test(r.note), r);
+e = env(120); r = await check(e); ok("between repeats: nothing started", r.down && !r.alerted && e.calls.length === 1, r);
+e = env(50, { status: 200 }); const page = await (await w.fetch(new Request("https://x/"), e)).json();
+ok("status page: read-only, never shows the token", page.down && page.token_ok === true && !JSON.stringify(page).includes('"t"') && !e.calls.some(c => (c.init.method || "GET") === "POST"), page);
+window.RESULTS = R; document.getElementById("out").textContent = R.map(x => (x.pass ? "PASS " : "FAIL ") + x.name + (x.pass ? "" : "  " + JSON.stringify(x.got))).join("\n") + `\n\n${R.filter(x => x.pass).length}/${R.length} passed`;
+</script>
