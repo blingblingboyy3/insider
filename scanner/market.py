@@ -3,8 +3,8 @@
 Prices: Yahoo Finance's public chart endpoint (no key). Shares outstanding and industry: the SEC's own
 company data. Everything is cached per run so a cluster of filings on one company costs one lookup."""
 import json
-import math
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -12,22 +12,31 @@ from edgar import get as sec_get
 
 YF = "https://query1.finance.yahoo.com/v8/finance/chart/{t}?range=1y&interval=1d"
 _CACHE = {}
+FAILED = set()
 
 
 def _yahoo(ticker):
     if ticker in _CACHE:
         return _CACHE[ticker]
-    out = None
+    out, answered = None, False
     for host in ("query1", "query2"):
         try:
             req = urllib.request.Request(YF.format(t=ticker).replace("query1", host), headers={"User-Agent": "Mozilla/5.0 (Insider alerts)"})
             with urllib.request.urlopen(req, timeout=20) as r:
                 res = json.loads(r.read().decode()).get("chart", {}).get("result") or []
+            answered = True
             if res:
                 out = res[0]
                 break
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                answered = True                           # Yahoo answered: it has no such symbol
+                break
+            time.sleep(1)
         except Exception:  # noqa: BLE001
             time.sleep(1)
+    if not answered:
+        FAILED.add(ticker)                                # no answer at all (blocked, timed out): not the same as "not listed"
     _CACHE[ticker] = out
     return out
 
@@ -118,6 +127,7 @@ def context(ticker, cik):
     hi = max((c for _, c in hist), default=None)
     lo = min((c for _, c in hist), default=None)
     return {
+        **({"lookup_failed": True} if ticker in FAILED else {}),
         "ticker": ticker, "price": now, "as_of": hist[-1][0].isoformat() if hist else None,
         "chg_30d": change(hist, 30), "chg_90d": change(hist, 90), "chg_1y": change(hist, 365),
         "high_52w": hi, "low_52w": lo, "off_high": (now / hi - 1.0) if (now and hi) else None,
@@ -125,13 +135,3 @@ def context(ticker, cik):
         "industry": facts.get("industry", ""), "exchange": facts.get("exchange", ""), "state": facts.get("state", ""),
         "history": [(d.isoformat(), round(c, 4)) for d, c in hist[-130:]],   # ~6 months for the sparkline
     }
-
-
-def fmt_money(v):
-    if v is None or (isinstance(v, float) and math.isnan(v)):
-        return "—"
-    a = abs(v)
-    for unit, div in (("T", 1e12), ("B", 1e9), ("M", 1e6), ("K", 1e3)):
-        if a >= div:
-            return f"${v / div:.2f}{unit}".replace(".00", "")
-    return f"${v:,.0f}"

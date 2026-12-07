@@ -11,8 +11,20 @@ from datetime import date
 
 from edgar import ARCHIVE, SEARCH, get
 
-PASSIVE = r"\b(vanguard|blackrock|state street|fidelity|fmr|geode|invesco|northern trust|dimensional|t\. ?rowe|capital research|wellington|jpmorgan chase|bank of america|morgan stanley|goldman sachs asset|ubs group|allianz|schwab|nuveen|franklin|principal|prudential|janus|macquarie|amundi|norges|susquehanna|citadel advisors|millennium|two sigma|renaissance|d\. ?e\. ?shaw|jane street|point72)\b"
-ACTIVISTS = r"\b(elliott|starboard|icahn|third point|pershing|trian|jana|engaged capital|ancora|land & buildings|sachem head|corvex|value ?act|valueact|legion partners|mantle ridge|politan|irenic|browning west|impactive|saba|glenview|hudson bay|engine no|engine capital|cevian|palliser|anson|lion point|scion|kimmeridge|bluescape|hg vora|oasis management|silver point|carl c\. icahn|blackwells|barington|voss capital|privet|cannell|driver management|carronade|pale fire|h partners|marcato|hestia|gamco|gabelli|praesidium|mill road|kanen|180 degree|macellum|caligan|stadium capital|mangrove|kerrisdale|shah capital|murchinson|jcp investment|ides capital|leonite|arex|rubric|bulldog investors|phillip goldstein|legion|sarissa|biotechnology value fund|bvf|cannae|starboard value|mason capital|standard general|hudson executive|north run|hayman|muddy waters|spruce point|citron|coliseum capital|nokomis|lakewood|whitebox|owl creek|sessa|altai|cove street|boothbay|redwood capital|rhino|rubric|aristeia|contrarius|teton|polar asset|d\. ?e\. ?shaw|soroban|maverick|farallon|steel partners|gamco|cove|bandera|riposte|22nw|north star|edenbrook|loeb|ackman|peltz|jeffrey smith|singer)\b"
+# Named firms only. Bare common words ("principal", "teton", "cove", "franklin") matched unrelated filers.
+PASSIVE = (r"\b(vanguard|blackrock|state street|fidelity management|fmr llc|fmr corp|geode capital|invesco|northern trust|dimensional fund|t\. ?rowe|capital research|capital group|"
+           r"wellington management|jpmorgan chase|bank of america|morgan stanley|goldman sachs asset|ubs group|allianz|charles schwab (?:investment|corp)|schwab asset|nuveen|"
+           r"franklin (?:resources|templeton|advisers)|principal (?:financial|global|life)|prudential financial|pgim|janus henderson|macquarie|amundi|norges bank|susquehanna|"
+           r"citadel advisors|millennium management|two sigma|renaissance technologies|d\. ?e\. ?shaw|jane street|point72)\b")
+ACTIVISTS = (r"\b(elliott (?:investment|management|associates|international|advisors)|paul singer|starboard value|starboard|icahn|third point|daniel loeb|pershing square|ackman|trian|peltz|"
+             r"jana partners|engaged capital|ancora|land & buildings|sachem head|corvex|value ?act|legion partners|mantle ridge|politan|irenic|browning west|impactive|saba capital|"
+             r"glenview capital|hudson bay capital|engine no|engine capital|cevian|palliser|anson funds|lion point|scion asset|kimmeridge|bluescape|hg vora|oasis management|silver point|"
+             r"blackwells|barington|voss capital|privet fund|cannell capital|driver management|carronade|pale fire|h partners|marcato|hestia capital|gamco|gabelli|praesidium|mill road|"
+             r"kanen wealth|david kanen|180 degree|macellum|caligan|stadium capital|mangrove partners|kerrisdale|shah capital|murchinson|jcp investment|ides capital|leonite|arex capital|"
+             r"rubric capital|bulldog investors|phillip goldstein|sarissa|biotechnology value fund|bvf partners|bvf inc|cannae|mason capital|standard general|hudson executive|north run|"
+             r"hayman capital|muddy waters|spruce point|citron (?:research|capital)|coliseum capital|nokomis|lakewood capital|whitebox|owl creek|sessa capital|altai capital|cove street|"
+             r"boothbay|redwood capital|aristeia|contrarius|teton advisors|polar asset|soroban|maverick capital|farallon|steel partners|bandera partners|riposte capital|22nw|"
+             r"north star investment|edenbrook)\b")
 
 
 def recent_13d(since, until=None, max_pages=10):
@@ -68,9 +80,12 @@ def parse_13d(xml_bytes, adsh="", filed="", form=""):
     try:
         root = ET.fromstring(xml_bytes)
         rec["source"] = "xml"
-        filers, cur = [], None
+        filers, cur, pending_cik = [], None, ""
         for name, val, el in _walk(root):
             n = name.lower()
+            if n == "reportingpersoninfo":
+                cur, pending_cik = None, ""                 # a new filer's block starts: nothing carries over from the last one
+                continue
             if n in ("issuername", "nameofissuer") and val:
                 rec["issuer"] = rec["issuer"] or val
             elif n in ("issuercik",) and val:
@@ -87,10 +102,17 @@ def parse_13d(xml_bytes, adsh="", filed="", form=""):
                 rec["event_date"] = _iso(val)
             elif n in ("reportingpersonname", "nameofreportingperson", "rptownername"):
                 if val:
-                    cur = {"name": val, "percent": 0.0, "shares": 0.0, "cik": ""}
+                    cur = {"name": val, "percent": 0.0, "shares": 0.0, "cik": pending_cik}
+                    pending_cik = ""
                     filers.append(cur)
-            elif n in ("reportingpersoncik", "filercik", "rptownercik") and val and cur is not None and not cur["cik"]:
-                cur["cik"] = val.lstrip("0")
+            elif n in ("reportingpersoncik", "rptownercik") and val:
+                # the id comes before the name in the SEC's form (and after it in some older ones)
+                if cur is not None and not cur["cik"]:
+                    cur["cik"] = val.lstrip("0")
+                else:
+                    pending_cik = val.lstrip("0")
+            elif n == "memberofgroup" and val and cur is not None:
+                cur["group"] = val.lower()
             elif n in ("percentofclass", "percentofclassrepresented", "percentofclassrepresentedbyamount") and val:
                 v = _num(val)
                 if cur is not None and not cur["percent"]:
@@ -106,6 +128,13 @@ def parse_13d(xml_bytes, adsh="", filed="", form=""):
             elif n in ("fundssource", "sourceoffunds", "item3", "sourceandamountoffunds") and val and not rec.get("funds"):
                 rec["funds"] = re.sub(r"\s+", " ", "".join(el.itertext())).strip()[:800]
         rec["filers"] = [f for f in filers if f["name"]]
+        # people filing as a group who each hold their own shares: the stake is the group's total, not the biggest
+        # member's. (When members report the same shares, e.g. a fund and its manager, the largest already is the total.)
+        grp = [f for f in rec["filers"] if f.get("group") == "a"]
+        if len(grp) >= 2 and 0 < rec["percent"] < 5 and len({f["shares"] for f in grp}) == len(grp) and sum(f["percent"] for f in grp) >= 5:
+            rec["percent"] = round(sum(f["percent"] for f in grp), 2)
+            rec["shares"] = sum(f["shares"] for f in grp)
+            rec["group"] = len(grp)
     except ET.ParseError:
         rec["source"] = "text"
         plain = re.sub(r"<[^>]+>", " ", text)
@@ -162,6 +191,8 @@ def score_13d(rec, ctx, prior=None):
     filers = rec["filers"] or [{"name": n, "percent": rec["percent"]} for n in []]
     kinds = [filer_kind(f["name"]) for f in filers] or ["unknown"]
     lead = filers[0]["name"] if filers else "An investor"
+    if rec.get("group"):
+        lead = f"{lead} and {rec['group'] - 1} other{'s' if rec['group'] > 2 else ''} (filing as a group)"
     pts["who"] = 35 if "activist" in kinds else 20 if "fund" in kinds else 15 if "person" in kinds else 0
     if "activist" in kinds:
         reasons.append(f"{lead} is a known activist — their campaigns historically move stocks and force outcomes")
@@ -195,11 +226,15 @@ def score_13d(rec, ctx, prior=None):
     # how the stake was acquired matters more than anything: bought on the market = conviction; received in a deal = plumbing
     pts["how"] = 0
     how_text = funds + " " + purpose
-    deal = re.search(r"in connection with|pursuant to (?:the|a|an) (?:merger|business combination|initial public offering|ipo|agreement and plan|securities purchase|subscription|exchange|conversion|reorgani[sz]ation|underwriting|private placement|registered direct|plan of)|as (?:compensation|consideration)|founder|restricted shares|upon (?:the )?(?:closing|consummation|conversion|exercise)|preferred (?:stock|shares)|warrants?|convertible|underwriter|placement agent|de-?spac|\bspac\b|debt conversion|loan", how_text)
+    deal = re.search(r"in connection with (?:the|a|an|its|their) (?:merger|business combination|initial public offering|ipo|closing|offering|private placement|spin|separation|conversion|reorgani[sz]ation|acquisition)|pursuant to (?:the|a|an) (?:merger|business combination|initial public offering|ipo|agreement and plan|securities purchase|subscription|exchange|conversion|reorgani[sz]ation|underwriting|private placement|registered direct|plan of)|as (?:compensation|consideration)|founder|restricted shares|upon (?:the )?(?:closing|consummation|conversion|exercise)|preferred (?:stock|shares)|warrants?|convertible|underwriter|placement agent|de-?spac|\bspac\b|debt conversion|loan", how_text)
     bought = re.search(r"open[- ]market|brokerage transactions?|ordinary brokerage|personal funds", how_text)
-    if deal and not (bought and not re.search(r"in connection with", how_text)):
+    awards = re.search(r"vest|restricted stock|stock awards?|equity awards?|as compensation", how_text)
+    if deal and not bought:
         pts["how"] = -30
         reasons.append("Shares came from a deal (IPO, merger, financing, compensation or conversion) rather than open-market buying — this is paperwork, not a bet")
+    elif bought and awards:
+        pts["how"] = 4
+        reasons.append("Partly bought on the open market, partly received as stock awards (Item 3)")
     elif bought:
         pts["how"] = 8
         reasons.append("Bought on the open market with the filer's own funds (Item 3)")
@@ -210,7 +245,8 @@ def score_13d(rec, ctx, prior=None):
     pts["cap"] = {"micro": 4, "small": 10, "mid": 10, "large": 6, "mega": 2}.get(ctx.get("tier", "unknown"), 4)
     if ctx.get("tier") in ("small", "mid"):
         reasons.append(f"{ctx['tier'].title()}-cap ({_money(ctx.get('market_cap'))}): a 5%+ holder has real leverage here")
-    value = (ctx.get("market_cap") or 0) * pct / 100 if ctx.get("market_cap") else 0
+    # shares x price where the filing gives a share count (the filing's percent can include options and use another share base)
+    value = rec["shares"] * ctx["price"] if (rec.get("shares") and ctx.get("price")) else (ctx.get("market_cap") or 0) * pct / 100
     score = max(0, min(100, sum(pts.values())))
     label = "Strong" if score >= 70 else "Notable" if score >= 45 else "Weak"
     if "passive" in kinds and "activist" not in kinds:
@@ -218,7 +254,9 @@ def score_13d(rec, ctx, prior=None):
     if pct >= 30 and "activist" not in kinds:
         label = "Weak"
         reasons.append(f"A {pct:.0f}% holder is control, not activism — routine disclosure")
-    if not ctx.get("price") or (ctx.get("market_cap") or 0) < 50e6:
+    if ctx.get("lookup_failed"):
+        pass                                              # the price service was down: not the same as "not listed"; re-scored next run
+    elif not ctx.get("price") or (ctx.get("market_cap") or 0) < 50e6:
         label = "Weak" if label != "Weak" else label
         reasons.append("Too small or not actively traded to act on" if ctx.get("price") else "No listed price found for the target")
     if len(ctx.get("history") or []) and len(ctx["history"]) < 90 and "activist" not in kinds:

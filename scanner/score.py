@@ -179,7 +179,7 @@ def score_company(buys, ctx, today=None):
         reasons.append("Some purchases are of a different share class or priced in another currency, so their per-share price is not comparable with the listed price")
     if not counted:
         label = "Weak"
-    if "price" in ctx and not ctx["price"]:
+    if "price" in ctx and not ctx["price"] and not ctx.get("lookup_failed"):
         label = "Weak"
         reasons.append("No listed stock price found for this issuer (a fund, a private company or a non-traded REIT) — not actionable")
     return {

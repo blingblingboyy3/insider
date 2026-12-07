@@ -1,0 +1,295 @@
+<?xml version="1.0" encoding="UTF-8"?><edgarSubmission xmlns="http://www.sec.gov/edgar/schedule13D" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <schemaVersion>X0202</schemaVersion>
+<headerData>
+    <submissionType>SCHEDULE 13D</submissionType>
+    <filerInfo>
+      <filer>
+        <filerCredentials>
+          <cik>0001636349</cik>
+          <ccc>XXXXXXXX</ccc>
+        </filerCredentials>
+      </filer>
+      <liveTestFlag>LIVE</liveTestFlag>
+
+
+
+    </filerInfo>
+  </headerData>
+  <formData>
+    <coverPageHeader>
+      <securitiesClassTitle>Common Stock, $0.001 par value per share</securitiesClassTitle>
+      <dateOfEvent>12/04/2026</dateOfEvent>
+      <previouslyFiledFlag>false</previouslyFiledFlag>
+      <issuerInfo>
+        <issuerCIK>0001720116</issuerCIK>
+        <issuerCusips>
+          <issuerCusipNumber>75704L104</issuerCusipNumber>
+        </issuerCusips>
+        <issuerName>Red Violet, Inc.</issuerName>
+        <address>
+          <street1 xmlns="http://www.sec.gov/edgar/common">2650 North Military Trail, Suite 300</street1>
+          <city xmlns="http://www.sec.gov/edgar/common">Boca Raton</city>
+          <stateOrCountry xmlns="http://www.sec.gov/edgar/common">FL</stateOrCountry>
+          <zipCode xmlns="http://www.sec.gov/edgar/common">33431</zipCode>
+        </address>
+      </issuerInfo>
+      <authorizedPersons>
+        <notificationInfo>
+          <personName>Joshua B. Weingard</personName>
+          <personPhoneNum>561-757-4000</personPhoneNum>
+          <personAddress>
+            <street1 xmlns="http://www.sec.gov/edgar/common">2650 North Military Trail, Suite 300</street1>
+            <city xmlns="http://www.sec.gov/edgar/common">Boca Raton</city>
+            <stateOrCountry xmlns="http://www.sec.gov/edgar/common">FL</stateOrCountry>
+            <zipCode xmlns="http://www.sec.gov/edgar/common">33431</zipCode>
+          </personAddress>
+        </notificationInfo>
+      </authorizedPersons>
+    </coverPageHeader>
+    <reportingPersons>
+      <reportingPersonInfo>
+        <reportingPersonCIK>0001636349</reportingPersonCIK>
+        <reportingPersonNoCIK>N</reportingPersonNoCIK>
+        <reportingPersonName>Dubner Derek</reportingPersonName>
+        <memberOfGroup>a</memberOfGroup>
+        <fundType>OO</fundType>
+        <legalProceedings>N</legalProceedings>
+        <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+        <soleVotingPower>522618</soleVotingPower>
+        <sharedVotingPower>0</sharedVotingPower>
+        <soleDispositivePower>522618</soleDispositivePower>
+        <sharedDispositivePower>0</sharedDispositivePower>
+        <aggregateAmountOwned>522618</aggregateAmountOwned>
+        <isAggregateExcludeShares>N</isAggregateExcludeShares>
+        <percentOfClass>3.3</percentOfClass>
+        <typeOfReportingPerson>IN</typeOfReportingPerson>
+        <commentContent>Includes 522,618 shares of common stock of Red Violet, Inc. held directly by Derek Dubner.
+
+Calculated using 16,051,137 shares of common stock of Red Violet, Inc. outstanding as of October 30, 2026, as reported on the Quarterly Report on Form 10-Q filed by Red Violet, Inc. with the Securities and Exchange Commission (the "SEC") on November 4, 2026.</commentContent>
+      </reportingPersonInfo>
+      <reportingPersonInfo>
+        <reportingPersonCIK>0001640723</reportingPersonCIK>
+        <reportingPersonNoCIK>N</reportingPersonNoCIK>
+        <reportingPersonName>MacLachlan Daniel</reportingPersonName>
+        <memberOfGroup>a</memberOfGroup>
+        <fundType>OO</fundType>
+        <legalProceedings>N</legalProceedings>
+        <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+        <soleVotingPower>322747</soleVotingPower>
+        <sharedVotingPower>0</sharedVotingPower>
+        <soleDispositivePower>322747</soleDispositivePower>
+        <sharedDispositivePower>0</sharedDispositivePower>
+        <aggregateAmountOwned>322747</aggregateAmountOwned>
+        <isAggregateExcludeShares>N</isAggregateExcludeShares>
+        <percentOfClass>2.0</percentOfClass>
+        <typeOfReportingPerson>IN</typeOfReportingPerson>
+        <commentContent>Includes (i) 322,281 shares of common stock of Red Violet, Inc. held directly by Daniel MacLachlan and (ii) 466 shares of common stock of Red Violet, Inc. held by an IRA.
+
+Calculated using 16,051,137 shares of common stock of Red Violet, Inc. outstanding as of October 30, 2026, as reported on the Quarterly Report on Form 10-Q filed by Red Violet, Inc. with the Securities and Exchange Commission (the "SEC") on November 4, 2026.</commentContent>
+      </reportingPersonInfo>
+      <reportingPersonInfo>
+        <reportingPersonCIK>0001645365</reportingPersonCIK>
+        <reportingPersonNoCIK>N</reportingPersonNoCIK>
+        <reportingPersonName>Reilly James Patrick</reportingPersonName>
+        <memberOfGroup>a</memberOfGroup>
+        <fundType>OO</fundType>
+        <legalProceedings>N</legalProceedings>
+        <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+        <soleVotingPower>197696</soleVotingPower>
+        <sharedVotingPower>0</sharedVotingPower>
+        <soleDispositivePower>197696</soleDispositivePower>
+        <sharedDispositivePower>0</sharedDispositivePower>
+        <aggregateAmountOwned>197696</aggregateAmountOwned>
+        <isAggregateExcludeShares>N</isAggregateExcludeShares>
+        <percentOfClass>1.2</percentOfClass>
+        <typeOfReportingPerson>IN</typeOfReportingPerson>
+        <commentContent>Includes 197,696 shares of common stock of Red Violet, Inc. held directly by James Patrick Reilly.
+
+Calculated using 16,051,137 shares of common stock of Red Violet, Inc. outstanding as of October 30, 2026, as reported on the Quarterly Report on Form 10-Q filed by Red Violet, Inc. with the Securities and Exchange Commission (the "SEC") on November 4, 2026.</commentContent>
+      </reportingPersonInfo>
+      <reportingPersonInfo>
+        <reportingPersonCIK>0001684823</reportingPersonCIK>
+        <reportingPersonNoCIK>N</reportingPersonNoCIK>
+        <reportingPersonName>Dell Jeffrey Alan</reportingPersonName>
+        <memberOfGroup>a</memberOfGroup>
+        <fundType>OO</fundType>
+        <legalProceedings>N</legalProceedings>
+        <citizenshipOrOrganization>X1</citizenshipOrOrganization>
+        <soleVotingPower>120398</soleVotingPower>
+        <sharedVotingPower>0</sharedVotingPower>
+        <soleDispositivePower>120398</soleDispositivePower>
+        <sharedDispositivePower>0</sharedDispositivePower>
+        <aggregateAmountOwned>120398</aggregateAmountOwned>
+        <isAggregateExcludeShares>N</isAggregateExcludeShares>
+        <percentOfClass>0.8</percentOfClass>
+        <typeOfReportingPerson>IN</typeOfReportingPerson>
+        <commentContent>Includes 120,398 shares of common stock of Red Violet, Inc. held directly by Jeffrey Alan Dell.
+
+Calculated using 16,051,137 shares of common stock of Red Violet, Inc. outstanding as of October 30, 2026, as reported on the Quarterly Report on Form 10-Q filed by Red Violet, Inc. with the Securities and Exchange Commission (the "SEC") on November 4, 2026.</commentContent>
+      </reportingPersonInfo>
+    </reportingPersons>
+    <items1To7>
+      <item1>
+        <securityTitle>Common Stock, $0.001 par value per share</securityTitle>
+        <issuerName>Red Violet, Inc.</issuerName>
+        <issuerPrincipalAddress>
+          <street1 xmlns="http://www.sec.gov/edgar/common">2650 North Military Trail, Suite 300</street1>
+          <city xmlns="http://www.sec.gov/edgar/common">Boca Raton</city>
+          <stateOrCountry xmlns="http://www.sec.gov/edgar/common">FL</stateOrCountry>
+          <zipCode xmlns="http://www.sec.gov/edgar/common">33431</zipCode>
+        </issuerPrincipalAddress>
+      </item1>
+      <item2>
+        <filingPersonName>
+(1) Derek Dubner, the Company's Chief Executive Officer and Chairman of the Board of Directors of the Company ("Mr. Dubner");
+
+(2) Daniel MacLachlan, the Company's Chief Financial Officer ("Mr. MacLachlan");
+
+(3) James Patrick Reilly, the Company's President ("Mr. Reilly"); and
+
+(4) Jeffrey Alan Dell, the Company's Chief Information Officer ("Mr. Dell" and, collectively with each of the other persons named in response to this Item 2(a), the "Reporting Persons").</filingPersonName>
+        <principalBusinessAddress>
+The address of each of the Reporting Persons is 2650 North Military Trail, Suite 300, Boca Raton, Florida 33431.</principalBusinessAddress>
+        <principalJob>
+Mr. Dubner serves as the Company's Chief Executive Officer and Chairman of the Board of Directors of the Company. Mr. MacLachlan serves as the Company's Chief Financial Officer. Mr. Reilly serves as the Company's President.  Mr. Dell serves as the Company's Chief Information Officer.
+
+</principalJob>
+        <hasBeenConvicted>During the last five years, none of the Reporting Persons has been convicted in a criminal proceeding (excluding traffic violations or similar misdemeanors).</hasBeenConvicted>
+        <convictionDescription>
+During the last five years, none of the Reporting Persons has been a party to a civil proceeding of a judicial or administrative body of competent jurisdiction and as a result of such proceeding was or is subject to a judgment, decree or final order enjoining future violations of, or prohibiting or mandating activities subject to, federal or state securities laws or finding any violation with respect to such laws.</convictionDescription>
+        <citizenship>
+Each of Messrs. Dubner, MacLachlan, Reilly and Dell is a citizen of the United States.
+
+</citizenship>
+      </item2>
+      <item3>
+        <fundsSource>
+The shares of Common Stock reported herein as beneficially owned by each Reporting Person and for which he holds sole voting and dispositive power were acquired upon the vesting of restricted stock units ("RSUs") granted by the Company to each such individual in consideration for his service as an employee of the Company or through purchases of shares of Common Stock in the open market from third parties through a broker.
+</fundsSource>
+      </item3>
+      <item4>
+        <transactionPurpose>
+The Reporting Persons mutually agreed that (i) Messrs. Dubner, MacLachlan and Reilly would each sell 25,000 shares of Common Stock and (ii) Mr. Dell would sell 5,500 shares of Common Stock on the same date and for the same price, for an aggregate amount of 80,500 shares of Common Stock for tax and estate planning purposes.
+
+Additionally, each of the Reporting Persons may be awarded additional equity in consideration for their service as executive officers of the Company as described in Item 2 herein.
+
+Other than as described herein, the Reporting Persons have no present plans or proposals which would result in, or are related to, any of the transactions described in subparagraphs (a) through (j) of Item 4 under Schedule 13D.
+</transactionPurpose>
+      </item4>
+      <item5>
+        <percentageOfClassSecurities>The information contained in rows 7, 8, 9, 10, 11 and 13 on the cover page of this Schedule 13D (including footnotes thereto) is incorporated herein by reference. As of the date of this filing, the Reporting Persons together, beneficially own 7.2% of the shares of Common Stock outstanding as of October 30, 2026, as reported on the Quarterly Report on Form 10-Q filed by Red Violet, Inc. with the SEC on November 4, 2026, and individually as follows:
+
+(1) Mr. Dubner beneficially owns an aggregate of 522,618 shares of Common Stock, or 3.3%.
+
+(2) Mr. MacLachlan beneficially owns an aggregate of 322,747 shares of Common Stock, or 2.0%.
+
+(3) Mr. Reilly beneficially owns an aggregate of 197,696 shares of Common Stock, or 1.2%.
+
+(4) Mr. Dell beneficially owns an aggregate of 120,398 shares of Common Stock, or 0.8%.
+
+As of the date of this filing, the Reporting Persons comprise a group within the meaning of Section 13(d)(3) of the Act, and beneficially own the shares of Common Stock as set forth next to their names:
+
+Shareholder Name: Derek Dubner
+No. of Shares Beneficially Owned (1) 522,618
+Percentage Ownership 3.3% (2)
+Sole Voting Power 522,618
+Shared Voting Power 0
+Sole Dispositive Power 522,618
+Shared Dispositive Power 0
+
+Shareholder Name: Daniel MacLachlan
+No. of Shares Beneficially Owned (1) 322,747
+Percentage Ownership 2.0% (2)
+Sole Voting Power 322,747
+Shared Voting Power 0
+Sole Dispositive Power 322,747
+Shared Dispositive Power 0
+
+Shareholder Name :James Patrick Reilly
+No. of Shares Beneficially Owned (1) 197,696
+Percentage Ownership 1.2% (2)
+Sole Voting Power 197,696
+Shared Voting Power 0
+Sole Dispositive Power 197,696
+Shared Dispositive Power 0
+
+Shareholder Name: Jeffrey Alan Dell
+No. of Shares Beneficially Owned (1) 120,398
+Percentage Ownership 0.8% (2)
+Sole Voting Power 120,398
+Shared Voting Power 0
+Sole Dispositive Power 120,398
+Shared Dispositive Power 0
+
+(1) Each Reporting Person expressly disclaims beneficial ownership of the shares of Common Stock beneficially owned by the other Reporting Persons. No Reporting Person is responsible for the completeness and accuracy of the information concerning any other Reporting Person.
+
+(2) The beneficial ownership percentage used in this Schedule 13D is calculated based upon a total of 16,051,137 shares of common stock of Red Violet, Inc. outstanding as of October 30, 2026, as reported on the Quarterly Report on Form 10-Q filed by Red Violet, Inc. with the SEC on November 4, 2026.</percentageOfClassSecurities>
+        <numberOfShares>The persons named in response to Item 5(a) above have the sole voting power, shared voting power, sole dispositive power, and shared dispositive power with respect to the Common Stock as set forth in Item 5(a).
+</numberOfShares>
+        <transactionDesc>
+During the past 60 days, the Reporting Persons have effected the following transactions in the Common Stock:
+
+(1) On November 9, 2026, an aggregate of 4,132 shares were disposed at a price of $70.10 to the Company by Mr. Dubner for tax obligations upon the vesting of RSUs.  On December 1, 2026, an aggregate of 7,677 shares were disposed at a price of $70.58 to the Company by Mr. Dubner for tax obligations upon the vesting of RSUs.
+
+(2) On November 9, 2026, an aggregate of 4,132 shares were disposed at a price of $70.10 to the Company by Mr. MacLachlan for tax obligations upon the vesting of RSUs. On November 10, 2026, Mr. MacLachlan made a gift/charitable donation of 1,500 shares of Common Stock to a qualified religious and educational organization. On December 1, 2026, an aggregate of 7,677 shares were disposed at a price of $70.58 to the Company by Mr. MacLachlan for tax obligations upon the vesting of RSUs.
+
+(3) On November 9, 2026, an aggregate of 4,132 shares were disposed at a price of $70.10 to the Company by Mr. Reilly for tax obligations upon the vesting of RSUs.  On December 1, 2026, an aggregate of 7,677 shares were disposed at a price of $70.58 to the Company by Mr. Reilly for tax obligations upon the vesting of RSUs.
+
+(4) On November 9, 2026, an aggregate of 3,099 shares were disposed at a price of $70.10 to the Company by Mr. Dell for tax obligations upon the vesting of RSUs. On November 23, 2026, Mr. Dell sold 9,500 shares of Common Stock in the open market to third parties, at a weighted average price of $70.11, as reported on the Form 4 filed November 23, 2026.  On December 1, 2026, an aggregate of 5,757 shares were disposed at a price of $70.58 to the Company by Mr. Dell for tax obligations upon the vesting of RSUs.</transactionDesc>
+        <listOfShareholders>
+To the best knowledge of each Reporting Person, no one other than the Reporting Person is known to have the right to receive or the power to direct the receipt of dividends from, or the proceeds from the sale of, the shares of Common Stock reported herein as beneficially owned by such Reporting Person.</listOfShareholders>
+        <date5PercentOwnership>
+Not applicable.
+</date5PercentOwnership>
+      </item5>
+      <item6>
+        <contractDescription>
+The responses to Items 3 and 4 are incorporated herein by reference. Other than as disclosed in this Item 6, there are no other contracts, arrangements, understandings or relationships between the Reporting Persons and any person with respect to securities of the Company.
+
+The Reporting Persons have an informal oral agreement to act as a group for purposes of Regulation 13D solely with respect to the Common Stock of the Company. Except as otherwise set forth in this statement, the Reporting Persons expressly disclaim beneficial ownership of any of the shares of Common Stock, and the filing of this statement shall not be construed as an admission that, for the purposes of Sections 13(d) and 13(g) or under any provision of the Exchange Act or the rules promulgated thereunder or for any other purpose, any Reporting Person is a beneficial owner of any such shares.
+
+</contractDescription>
+      </item6>
+      <item7>
+        <filedExhibits>
+Not applicable.
+
+</filedExhibits>
+      </item7>
+    </items1To7>
+    <signatureInfo>
+      <signaturePerson>
+        <signatureReportingPerson>Dubner Derek</signatureReportingPerson>
+        <signatureDetails>
+          <signature>/s/ Derek Dubner</signature>
+          <title>Derek Dubner</title>
+          <date>12/04/2026</date>
+        </signatureDetails>
+      </signaturePerson>
+      <signaturePerson>
+        <signatureReportingPerson>MacLachlan Daniel</signatureReportingPerson>
+        <signatureDetails>
+          <signature>/s/ Daniel MacLachlan</signature>
+          <title>Daniel MacLachlan</title>
+          <date>12/04/2026</date>
+        </signatureDetails>
+      </signaturePerson>
+      <signaturePerson>
+        <signatureReportingPerson>Reilly James Patrick</signatureReportingPerson>
+        <signatureDetails>
+          <signature>/s/ James Patrick Reilly</signature>
+          <title>James Patrick Reilly</title>
+          <date>12/04/2026</date>
+        </signatureDetails>
+      </signaturePerson>
+      <signaturePerson>
+        <signatureReportingPerson>Dell Jeffrey Alan</signatureReportingPerson>
+        <signatureDetails>
+          <signature>/s/ Jeffrey Alan Dell</signature>
+          <title>Jeffrey Alan Dell</title>
+          <date>12/04/2026</date>
+        </signatureDetails>
+      </signaturePerson>
+    </signatureInfo>
+  </formData>
+</edgarSubmission>
