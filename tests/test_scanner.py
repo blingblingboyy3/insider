@@ -143,6 +143,24 @@ def test_stake_growth_uses_all_accounts():
     sc = score.score_company([r for r in _real("0001708035-26-000113") if edgar.is_open_market_buy(r)], {"tier": "small"}, date(2026, 12, 5))
     assert 0.08 < sc["buyers"][0]["stake_increase"] < 0.09                                                      # ECVT: 8.4%, not 54%
 
+def test_repeat_rule_and_one_push_cap():
+    import tempfile
+    from datetime import date
+    run = _run_module(Path(tempfile.mkdtemp()))
+    today = date(2026, 12, 7)
+    prev = {"date": "2026-12-01", "score": 70, "label": "Notable"}
+    assert run.may_alert(None, 50, "Notable", today)
+    assert not run.may_alert(prev, 80, "Notable", today)          # +10 inside 30 days: held back
+    assert run.may_alert(prev, 85, "Notable", today)              # +15: allowed
+    assert run.may_alert(prev, 70, "Strong", today)               # newly Strong: allowed
+    assert run.may_alert(dict(prev, date="2026-11-01"), 40, "Notable", today)
+    alerts = [{"id": "a", "key": "PLBY", "date": "2026-12-01", "score": 84, "label": "Strong"},
+              {"id": "b", "key": "PLBY", "kind": "13d", "date": "2026-12-04", "score": 49, "label": "Notable"}]
+    assert run.last_alert(alerts, "PLBY", "insider")["id"] == "a"   # a 13D alert must not reset the insider comparison
+    assert run.new_id(alerts, "a") == "a-2"
+    src = (ROOT / "scanner/run.py").read_text()
+    assert src.count("[:MAX_PUSHES_PER_RUN]") == 1                # one cap for every kind of alert together
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 if __name__ == "__main__":

@@ -143,6 +143,26 @@ def compact(b):
     return out
 
 
+def may_alert(prev, score_now, label_now, today):
+    """The repeat rule, the same for every kind of alert: one per company per 30 days, unless the score has jumped
+    15+ points since the last one, or it has just become Strong (a new Strong is never held back)."""
+    if not prev or (today - date.fromisoformat(prev["date"])).days >= REALERT_GAP_DAYS:
+        return True
+    return score_now >= prev["score"] + 15 or (label_now == "Strong" and prev["label"] != "Strong")
+
+
+def last_alert(alerts, key, kind):
+    return next((a for a in reversed(alerts) if a["key"] == key and (a.get("kind") or "insider") == kind), None)
+
+
+def new_id(alerts, base):
+    ids = {a["id"] for a in alerts}
+    n, out = 2, base
+    while out in ids:
+        out, n = f"{base}-{n}", n + 1
+    return out
+
+
 def tkey(b):
     if b.get("row"):
         return (b["adsh"], b["row"])                      # its place in the filing: two look-alike rows stay two rows
@@ -178,7 +198,7 @@ def main():
     since = today - timedelta(days=args.days or (max(3, (today - date.fromisoformat(last_run)).days + 2) if last_run else 14))
     resume = next((r.get("resume_from") for r in reversed(runs[-5:]) if r.get("resume_from")), None) if runs and runs[-1].get("resume_from") else None
     if resume and not args.days:
-        since = min(since, date.fromisoformat(resume))   # the last run ran out of time: pick up where it stopped
+        since = max(min(since, date.fromisoformat(resume)), today - timedelta(days=10))   # the last run stopped early or had failures: go back for them (10 days at most)
     log = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "since": since.isoformat(), "filings": 0, "new": 0, "buys": 0, "alerts": [], "errors": 0}
 
     # 1. new filings ------------------------------------------------------------------------------
@@ -195,7 +215,12 @@ def main():
         log["filings"] = len(filings)
         todo = sorted([f for f in filings if f["adsh"] not in seen], key=lambda f: f["filed"])[:MAX_FILINGS_PER_RUN]   # oldest first: a backlog drains in order
         log["backlog"] = len(todo)
+        streak, failed = 0, []
         for f in todo:
+            if streak >= 10:
+                # the SEC is refusing us: stop asking (hammering makes a block last longer) and pick up here next run
+                print(f"10 filings in a row failed: stopping, {len(todo) - log['new'] - log['errors']} left for the next run")
+                break
             if time.time() - t0 > TIME_BUDGET:
                 print(f"time budget reached: {len(todo) - log['new'] - log['errors']} filings left for the next run")
                 log["resume_from"] = f["filed"][:10]
@@ -204,12 +229,17 @@ def main():
                 recs = edgar.parse_form4(edgar.filing_xml(f), adsh=f["adsh"], filed=f["filed"])
             except Exception as e:  # noqa: BLE001
                 log["errors"] += 1
+                streak += 1
+                failed.append(f["filed"][:10])
                 print("skip", f["adsh"], e)
                 continue
+            streak = 0
             seen[f["adsh"]] = (f.get("filed") or "")[:10] or today.isoformat()
             log["new"] += 1
             new_buys += [r for r in recs if edgar.is_open_market_buy(r)]
             new_events += [r for r in recs if not edgar.is_open_market_buy(r)]
+        if failed and "resume_from" not in log:
+            log["resume_from"] = min(failed)              # a filing that failed is asked for again, not left to fall out of the window
     log["buys"] = len(new_buys)
     print(f"{log['new']} new filings, {len(new_buys)} open-market buys")
 
@@ -326,16 +356,14 @@ def main():
                  "spark": ctx.get("history", [])[-90:], "score": sc}
         companies[key] = entry
         # alert? new Strong/Notable, or a clear upgrade since the last alert for this company
-        prev = next((a for a in reversed(alerts) if a["key"] == key), None)
-        fresh = not prev or (today - date.fromisoformat(prev["date"])).days >= REALERT_GAP_DAYS
-        upgraded = prev and (sc["score"] >= prev["score"] + 15 or (sc["label"] == "Strong" and prev["label"] != "Strong"))
+        prev = last_alert(alerts, key, "insider")           # compared with the last insider alert, never a 13D or options one
         sc["buyers"] = detail.buyers(sc["buyers"], grp, events, ctx)
         sc["sells_90d"] = detail.sells(comp["cik"], events, today)
         entry["score"] = sc
-        if sc["label"] in ("Strong", "Notable") and (fresh or upgraded):
+        if sc["label"] in ("Strong", "Notable") and may_alert(prev, sc["score"], sc["label"], today):
             if not args.no_market:
                 detail.histories(sc["buyers"], comp["cik"], people, today)
-            alert = {"id": f"{key}-{today.isoformat()}", "key": key, "ticker": comp["ticker"], "name": comp["name"], "cik": comp["cik"],
+            alert = {"id": new_id(alerts, f"{key}-{today.isoformat()}"), "key": key, "ticker": comp["ticker"], "name": comp["name"], "cik": comp["cik"],
                      "date": today.isoformat(), "label": sc["label"], "score": sc["score"], "reasons": sc["reasons"], "points": sc["points"],
                      "buyers": sc["buyers"], "n_insiders": sc["n_insiders"], "total_value": sc["total_value"], "avg_price": sc["avg_price"],
                      "first_trade": sc["first_trade"], "last_trade": sc["last_trade"], "take": sc["take"],
@@ -348,24 +376,23 @@ def main():
     pushes.sort(key=lambda a: -a["score"])
     # Nothing is pushed from here. Pushes are queued in outbox.json and sent by scanner/send.py only after this
     # run's results are safely saved, so a run that fails late can never push the same alert twice.
-    queue = []
-    for a in [p for p in pushes if p["label"] == "Strong" and not p.get("kind")][:MAX_PUSHES_PER_RUN]:
-        queue.append((a, notify.alert_text(a["ticker"], a["name"], a, a["ctx"])))
 
     # 3a. options and swap bets: an insider buying puts/calls or writing options with real money ----------------
     for b in sorted(new_bets, key=lambda x: -x["value"]):
         comp = b["company"]
         key = comp.get("ticker") or ("cik" + comp["cik"])
         owner = b["owner"].get("cik") or b["owner"].get("name")
-        if any(a.get("kind") == "option" and a["key"] == key and a.get("owner_id") == owner and (today - date.fromisoformat(a["date"])).days < REALERT_GAP_DAYS for a in alerts):
-            continue
+        if b.get("roll") or not b.get("bet"):
+            continue                                      # a renewed swap is not a new position
         label = "Strong" if b["value"] >= BET_STRONG else "Notable"
         bscore = min(100, 50 + int(b["value"] / 100_000))
+        if not may_alert(last_alert(alerts, key, "option"), bscore, label, today):
+            continue
         try:
             ctx = {"tier": "unknown"} if args.no_market else market.context(comp.get("ticker", ""), comp["cik"])
         except Exception:  # noqa: BLE001
             ctx = {"tier": "unknown"}
-        a = {"id": f"opt-{b['adsh']}-{owner}", "kind": "option", "key": key, "ticker": comp.get("ticker") or ctx.get("ticker", ""), "name": comp["name"], "cik": comp["cik"],
+        a = {"id": new_id(alerts, f"opt-{b['adsh']}-{owner}"), "kind": "option", "key": key, "ticker": comp.get("ticker") or ctx.get("ticker", ""), "name": comp["name"], "cik": comp["cik"],
              "date": today.isoformat(), "label": label, "score": bscore, "owner_id": owner, "owner": b["owner"], "role": explain.role(b["owner"]),
              "trade": b, "plain": b["plain"], "why": b["why"], "dir": b["dir"], "total_value": b["value"], "expires": b.get("expires"),
              "ctx": {k: v for k, v in ctx.items() if k != "history"}, "price_at_alert": ctx.get("price"), "perf": {}, "spark": ctx.get("history", [])[-90:],
@@ -374,8 +401,6 @@ def main():
         alerts.append(a)
         pushes.append(a)
         log["alerts"].append(f"OPT {a['ticker']} {label} {explain._money(b['value'])} {b['dir']}")
-    for a in [p for p in pushes if p.get("kind") == "option" and p["label"] == "Strong"][:MAX_PUSHES_PER_RUN]:
-        queue.append((a, notify.option_text(a)))
 
     # 3b. big money: new 13D stakes ------------------------------------------------------------------
     stakes = load("stakes.json", [])
@@ -387,7 +412,6 @@ def main():
             print("13D search failed:", e)
             f13 = []
         f13 = [f for f in f13 if f["adsh"] not in seen13][:150]
-        shown = False
         for f in f13:
             try:
                 doc = bigmoney.filing_doc(f)
@@ -401,19 +425,12 @@ def main():
             # the subject company: the search hit lists it as "Name  (TICK)  (CIK n)"; match on the XML's issuerCIK, else the non-filer name
             parsed = []
             for n in f["names"]:
-                m = re.search(r"^(.*?)\s*(?:\(([A-Z.\-]{1,6})\))?\s*\(CIK (\d+)\)", n)
+                m = re.search(r"^(.*?)\s*(?:\(([A-Z.\-]{1,6})(?:,\s*[A-Z.\-]{1,8})*\))?\s*\(CIK (\d+)\)", n)   # "(EVTL, EVAWF)" → EVTL
                 if m:
                     parsed.append({"name": m.group(1).strip(), "ticker": (m.group(2) or "").upper(), "cik": m.group(3).lstrip("0")})
             filer_cik = f["adsh"][:10].lstrip("0")
             comp = next((x for x in parsed if rec["issuer_cik"] and x["cik"] == rec["issuer_cik"]), None) or \
                    next((x for x in parsed if x["cik"] != filer_cik), None) or {"name": rec["issuer"], "ticker": "", "cik": rec["issuer_cik"]}
-            if not shown and rec["source"] == "xml":
-                shown = True
-                try:
-                    import xml.etree.ElementTree as _ET
-                    print("[13d sample tags]", sorted({el.tag.split('}')[-1] for el in _ET.fromstring(doc).iter()})[:80])
-                except Exception:  # noqa: BLE001
-                    pass
             if not rec["filers"]:
                 filer = next((x for x in parsed if x["cik"] == filer_cik), None)
                 if filer:
@@ -429,12 +446,9 @@ def main():
             sc = bigmoney.score_13d(rec, ctx, prior)
             rec.update({"score": sc, "ctx": {k: v for k, v in ctx.items() if k != "history"}, "spark": ctx.get("history", [])[-90:], "listed_days": len(ctx.get("history") or [])})
             stakes.append(rec)
-            lead = sc["lead"]
-            norm = lambda n: re.sub(r"[^a-z0-9]", "", (n or "").lower())
-            prev13 = next((a for a in reversed(alerts) if a.get("kind") == "13d" and a["cik"] == comp["cik"] and norm(a.get("lead")) == norm(lead)), None)
-            fresh13 = not prev13 or (today - date.fromisoformat(prev13["date"])).days >= REALERT_GAP_DAYS or sc["score"] >= prev13["score"] + 15
-            if sc["label"] in ("Strong", "Notable") and fresh13:
-                alert = {"id": f"13d-{f['adsh']}", "kind": "13d", "key": comp["ticker"] or ("cik" + comp["cik"]), "ticker": comp["ticker"], "name": comp["name"], "cik": comp["cik"],
+            prev13 = next((a for a in reversed(alerts) if a.get("kind") == "13d" and a["cik"] == comp["cik"]), None)   # per company, whoever filed
+            if sc["label"] in ("Strong", "Notable") and may_alert(prev13, sc["score"], sc["label"], today):
+                alert = {"id": f"13d-{f['adsh']}", "kind": "13d", "added_at": log["at"], "filed": f["filed"], "key": comp["ticker"] or ("cik" + comp["cik"]), "ticker": comp["ticker"], "name": comp["name"], "cik": comp["cik"],
                          "date": today.isoformat(), "label": sc["label"], "score": sc["score"], "reasons": sc["reasons"], "points": sc["points"], "take": sc["take"],
                          "filers": rec["filers"], "percent": rec["percent"], "shares": rec["shares"], "stake_value": sc["stake_value"], "purpose": rec["purpose"],
                          "form": rec["form"], "amendment": rec["amendment"], "event_date": rec["event_date"], "lead": sc["lead"], "kinds": sc["kinds"],
@@ -443,8 +457,6 @@ def main():
                 pushes.append(alert)
                 log["alerts"].append(f"13D {comp['ticker'] or comp['name'][:12]} {sc['label']} {sc['score']}")
         stakes = [x for x in stakes if x["filed"] >= (today - timedelta(days=KEEP_ALERTS_DAYS)).isoformat()]
-        for a in [p for p in pushes if p.get("kind") == "13d" and p["label"] == "Strong"][:MAX_PUSHES_PER_RUN]:
-            queue.append((a, notify.stake_text(a)))
 
     if args.rescore:
         # re-score stored 13D filings under current rules and rebuild their alerts
@@ -504,6 +516,15 @@ def main():
                 continue
 
     # 5. write ---------------------------------------------------------------------------------------
+    # at most MAX_PUSHES_PER_RUN pushes in a run across every kind of alert, strongest first; Strong only
+    text = {"13d": notify.stake_text, "option": notify.option_text}
+    queue = []
+    for a in sorted([p for p in pushes if p["label"] == "Strong"], key=lambda a: -a["score"])[:MAX_PUSHES_PER_RUN]:
+        try:
+            queue.append((a, text[a["kind"]](a) if a.get("kind") else notify.alert_text(a["ticker"], a["name"], a, a["ctx"])))
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            log["errors"] += 1
     outbox = load("outbox.json", [])
     for a, msg in queue:
         if args.dry:
