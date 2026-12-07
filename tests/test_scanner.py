@@ -161,6 +161,27 @@ def test_repeat_rule_and_one_push_cap():
     src = (ROOT / "scanner/run.py").read_text()
     assert src.count("[:MAX_PUSHES_PER_RUN]") == 1                # one cap for every kind of alert together
 
+def test_since_alert_numbers_share_one_starting_day():
+    import tempfile
+    from datetime import date
+    run = _run_module(Path(tempfile.mkdtemp()))
+    d = lambda n: date(2026, 12, n)
+    hist = [(d(1), 10.0), (d(2), 11.0), (d(3), 12.1)]
+    spy = [(d(1), 100.0), (d(2), 101.0), (d(3), 102.01)]
+    a = {"date": "2026-12-03", "ctx": {"as_of": "2026-12-03"}, "price_at_alert": 12.1}
+    assert run.perf_since(a, hist, spy) is None                        # no trading day since the alert: say nothing, not 0.0%
+    a = {"date": "2026-12-02", "ctx": {"as_of": "2026-12-01"}, "price_at_alert": 99.0}   # stored price is ignored (splits)
+    p = run.perf_since(a, hist, spy)
+    assert abs(p["ret"] - 0.21) < 1e-9 and abs(p["spy"] - 0.0201) < 1e-9 and p["days"] == 2
+
+def test_13d_group_and_name_lists():
+    import bigmoney
+    r = bigmoney.parse_13d((REAL / "13d-0001193125-26-488716.xml").read_bytes(), adsh="x", filed="2026-12-04")   # RDVT: four executives as a group
+    assert r["percent"] > 7 and r["shares"] == 1163459 and r["filers"][0]["cik"] == "1636349" and r["filers"][3]["cik"] == "1684823"
+    kind = bigmoney.filer_kind
+    assert kind("Cobblers Cove Capital") == "fund" and kind("Teton Trust") != "activist" and kind("Apollo Principal Holdings") != "passive"
+    assert kind("Elliott Investment Management L.P.") == "activist" and kind("Vanguard Group Inc") == "passive"
+
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
 
 if __name__ == "__main__":

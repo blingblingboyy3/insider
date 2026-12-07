@@ -40,6 +40,7 @@ BET_STRONG = 1_000_000
 DEFAULT_WATCH = ["NVDA", "AAPL", "MSFT", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "AMD", "NFLX", "PLTR", "JPM"]
 MAX_PUSHES_PER_RUN = 5
 REALERT_GAP_DAYS = 30
+PERF_MIN_DAYS = 14             # an alert joins the track record once it is this old
 KEEP_SEEN_DAYS = 21            # how long a filing stays on the "already read" list; must cover the longest look-back
 
 
@@ -102,6 +103,9 @@ def stamp_added(alerts, runs):
             or next((r for r in same_day if any(tk in x.split() for x in r.get("alerts", []))), None)
         if hit:
             a["added_at"] = hit["at"]
+        elif a.get("kind") == "13d" and a["date"] <= "2026-11-19":
+            # the first batch of 13D alerts was created in one go; the repo's own history shows when (first commit 03:16Z)
+            a["added_at"] = "2026-11-20T03:16:00+00:00"
 
 
 def save(name, obj):
@@ -141,6 +145,21 @@ def compact(b):
     out["owner"] = {k: v for k, v in b["owner"].items() if k != "other_text"}
     explain.annotate(out)
     return out
+
+
+def perf_since(alert, hist, spy):
+    """How the stock and the S&P 500 have each moved since the alert, both measured from the same day's close (the
+    last close the alert saw) and both from today's price history, so share splits since then are already allowed
+    for. None until there has been a full trading day after the alert: "0.0% since alert" on a fresh alert says nothing."""
+    if not hist or not spy:
+        return None
+    d0 = date.fromisoformat(((alert.get("ctx") or {}).get("as_of") or alert["date"])[:10])
+    d0 = min(d0, date.fromisoformat(alert["date"]))
+    last_day, now = hist[-1]
+    p0, s0 = market.price_on(hist, d0), market.price_on(spy, d0)
+    if last_day <= d0 or not p0 or not s0:
+        return None
+    return {"price": now, "from": round(p0, 4), "ret": now / p0 - 1, "spy": market.price_on(spy, last_day) / s0 - 1, "days": (last_day - d0).days}
 
 
 def may_alert(prev, score_now, label_now, today):
@@ -183,6 +202,8 @@ def main():
     seen = load_seen("seen.json", today)
     buys = [b for b in clean_dates(load("buys.json", [])) if not b.get("derivative") and edgar.is_common(b.get("security", ""))]   # option/swap buys live in flows as bets; preferred stock is not a common-stock buy
     for b in buys:
+        if b["company"].get("ticker") in ("N/A", "NA", "NONE", "N.A.", "-", "--"):
+            b["company"]["ticker"] = ""                   # older rows: "N/A" is not a ticker, and merged unrelated companies
         if "plain" not in b:
             explain.annotate(b)
     alerts = clean_dates(load("alerts.json", []))
@@ -327,6 +348,10 @@ def main():
     groups = score.group_buys(buys)
     touched = {(b["company"]["ticker"] or "cik" + b["company"]["cik"]) for b in new_buys}
     companies = load("companies.json", {})
+    companies.pop("N/A", None)
+    # nothing is listed here forever: a company drops off once it has had no buy for as long as buys are kept
+    companies = {k: v for k, v in companies.items() if k in groups}
+    touched |= set(runs[-1].get("retry", [])) & set(groups) if runs else set()   # companies whose price lookup failed last run
     if args.rescore or not companies:
         touched = set(groups)                       # first run, or after a scoring change: score everything on file
     pushes = []
@@ -341,6 +366,8 @@ def main():
             traceback.print_exc()
             ctx = {"tier": "unknown"}
         try:
+            if ctx.get("lookup_failed"):
+                log.setdefault("retry", []).append(key)    # the price service did not answer: score again next run
             sc = score.score_company(grp, ctx, today)
         except Exception:  # noqa: BLE001  one odd filing must not stop every other company
             traceback.print_exc()
@@ -358,7 +385,7 @@ def main():
         # alert? new Strong/Notable, or a clear upgrade since the last alert for this company
         prev = last_alert(alerts, key, "insider")           # compared with the last insider alert, never a 13D or options one
         sc["buyers"] = detail.buyers(sc["buyers"], grp, events, ctx)
-        sc["sells_90d"] = detail.sells(comp["cik"], events, today)
+        sc["sells_90d"] = detail.sells(comp["cik"], events + flows, today)
         entry["score"] = sc
         if sc["label"] in ("Strong", "Notable") and may_alert(prev, sc["score"], sc["label"], today):
             if not args.no_market:
@@ -505,13 +532,9 @@ def main():
         for a in stale:
             try:
                 hist = market.price_history(a["ticker"]) if a["ticker"] else []
-                if not hist or not a.get("price_at_alert"):
-                    continue
-                now = hist[-1][1]
-                d0 = date.fromisoformat(a["date"])
-                s0, s1 = market.price_on(spy, d0), (spy[-1][1] if spy else None)
-                a["perf"] = {"as_of": today.isoformat(), "price": now, "ret": now / a["price_at_alert"] - 1,
-                             "spy": (s1 / s0 - 1) if (s0 and s1) else None, "days": (today - d0).days}
+                p = perf_since(a, hist, spy)
+                if p:
+                    a["perf"] = dict(p, as_of=today.isoformat())
             except Exception:  # noqa: BLE001
                 continue
 
@@ -554,7 +577,10 @@ def main():
         except ValueError:
             return 10 ** 6
     strong = [a for a in alerts if a["label"] == "Strong"]
-    perf = [a["perf"] for a in alerts if a.get("perf", {}).get("ret") is not None and a["perf"]["days"] >= 30]
+    # the record so far: alerts at least two weeks old with both numbers. The middle value (median) is shown beside
+    # the average because one stock that triples would otherwise speak for all of them.
+    perf = [a["perf"] for a in alerts if a.get("perf", {}).get("ret") is not None and a["perf"].get("spy") is not None and a["perf"]["days"] >= PERF_MIN_DAYS]
+    edge = sorted(p["ret"] - p["spy"] for p in perf)
     save("summary.json", {
         "updated": log["at"], "alerts_30d": sum(1 for a in alerts if age(a["date"]) <= 30),
         "strong_30d": sum(1 for a in strong if age(a["date"]) <= 30),
@@ -563,8 +589,10 @@ def main():
         "big_sales_30d": sum(1 for f in flows if edgar.is_open_market_sale(f) and f["value"] >= BIG_SALE and age(f["trade_date"]) <= 30),
         "watchlist": watch,
         "companies_tracked": len(companies), "avg_ret": (sum(p["ret"] for p in perf) / len(perf)) if perf else None,
-        "avg_vs_spy": (sum(p["ret"] - (p["spy"] or 0) for p in perf) / len(perf)) if perf else None, "n_perf": len(perf),
-        "hit_rate": (sum(1 for p in perf if p["ret"] > (p["spy"] or 0)) / len(perf)) if perf else None,
+        "avg_vs_spy": (sum(edge) / len(edge)) if edge else None, "n_perf": len(perf),
+        "median_vs_spy": (edge[len(edge) // 2] if len(edge) % 2 else (edge[len(edge) // 2 - 1] + edge[len(edge) // 2]) / 2) if edge else None,
+        "perf_min_days": PERF_MIN_DAYS,
+        "hit_rate": (sum(1 for e in edge if e > 0) / len(edge)) if edge else None,
         "last_run": log,
     })
     print(f"done in {log['seconds']}s · alerts: {log['alerts'] or 'none'}")

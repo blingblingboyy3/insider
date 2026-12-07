@@ -47,7 +47,8 @@ def buyers(summary_buyers, grp, events, ctx):
 def sells(cik, events, today):
     """Insider open-market sales at this company in the last 90 days: how many, how much, who."""
     cutoff = (today - timedelta(days=90)).isoformat()
-    s = [e for e in events if e["company"]["cik"] == cik and is_open_market_sale(e) and e["trade_date"] >= cutoff]
+    from edgar import collapse
+    s = collapse(e for e in events if e["company"]["cik"] == cik and is_open_market_sale(e) and e["trade_date"] >= cutoff)   # events and big sales overlap: count each once
     who = {}
     for e in s:
         w = who.setdefault(e["owner"]["name"], {"name": e["owner"]["name"], "role": role_of(e["owner"]), "value": 0.0, "shares": 0.0, "last": e["trade_date"]})
@@ -92,7 +93,8 @@ def histories(buyer_list, issuer_cik, people, today, max_people=4):
 
 def _read(buys_, sells_, grants):
     if sells_ and not buys_[1:]:
-        return "First open-market buy this year after selling earlier — a change of mind, or a required plan buy; read the notes"
+        return ("First open-market buy this year after selling earlier — a change of mind, or a required plan buy; read the notes" if buys_
+                else "Sold earlier this year; no other open-market buys on record")
     if len(buys_) >= 3 and not sells_:
         return f"Repeat buyer: {len(buys_)} open-market buys this year and no sales — consistent conviction"
     if buys_ and not sells_:
