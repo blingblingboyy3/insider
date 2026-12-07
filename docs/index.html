@@ -210,7 +210,7 @@ td.note{font-size:12px;color:var(--ink3);padding-top:0;line-height:1.4}
 </nav>
 <script>
 const $ = s => document.querySelector(s);
-const D = {summary:null, alerts:[], companies:{}, buys:[], runs:[], config:{}, stakes:[], flows:[]};
+const D = {summary:null, alerts:[], companies:{}, buys:[], config:{}, stakes:[], flows:[]};
 let tab = "home", detail = null;
 try{ D._hmode = localStorage.getItem("insider.hmode") || "newest"; }catch(e){}
 const fmt = {
@@ -258,21 +258,68 @@ function sheet(html){ const s=document.createElement("div"); s.className="sheet"
   box.addEventListener("touchmove",e=>{ if(y0==null) return; dy=e.touches[0].clientY-y0; if(dy>0){ box.style.transition="none"; box.style.transform=`translateY(${dy}px)`; } },{passive:true});
   box.addEventListener("touchend",()=>{ if(y0==null) return; y0=null; box.style.transition=""; if(dy>90) s.close(); else box.style.transform=""; });
   document.body.appendChild(s); return s; }
-async function j(name){ try{ const r=await fetch(name+"?t="+Math.floor(Date.now()/60000),{cache:"no-store"}); if(!r.ok) throw 0; return await r.json(); }catch(e){ return null; } }
+async function j(name){ try{ const r=await fetch(name,{cache:"no-cache"}); if(!r.ok) throw 0; return await r.json(); }catch(e){ return null; } }   // "no-cache" = ask the server; an unchanged file is not downloaded again
 // "scan 4 min ago" in the header. Scans run every 10 minutes: after 30 with none, say so plainly.
 function showAge(){ const s=D.summary, el=$("#upd"); if(!el) return; if(!s){ el.textContent=""; return; }
   const mins=(Date.now()-new Date(s.updated))/60000, down=mins>30;
   el.textContent = down ? "no scan for "+fmt.ago(s.updated).replace(" ago","")+" · scanner may be down" : "scan "+fmt.ago(s.updated);
   el.style.color = down ? "var(--down)" : ""; }
 setInterval(showAge, 60000);
+/* The app opens from one small file (home.json: the summary and one slim line per signal). The big files are
+   fetched the first time a screen needs them, and kept for the rest of the visit. */
+const FILES={alerts:"data/alerts.json", companies:"data/companies.json", buys:"data/buys.json", stakes:"data/stakes.json", flows:"data/flows.json"};
+const FILE_TXT={alerts:"the full details for this signal", companies:"the company pages", buys:"the list of buys", stakes:"the 13D filings", flows:"the watchlist trades"};
+const LD={}, LP={};   // per file: "loading" | "ok" | "fail", and the request in flight
+const byAdded=(x,y)=>(y.added_at||y.date).localeCompare(x.added_at||x.date);
+function put(name,d){
+  if(name==="alerts"){ D.alerts=d.slice().sort(byAdded); D.alerts.forEach(x=>{ x.name=coName(x.name); }); }
+  else if(name==="companies"){ D.companies=d; Object.values(d).forEach(x=>{ x.name=coName(x.name); }); }
+  else if(name==="buys") D.buys=d.slice().sort((x,y)=>y.trade_date.localeCompare(x.trade_date));
+  else if(name==="stakes") D.stakes=d.slice().reverse();
+  else D.flows=d;
+}
+function ensure(name, again){
+  if(LP[name]&&!again) return LP[name];
+  const had=LD[name]==="ok"; if(!had) LD[name]="loading";
+  return LP[name]=j(FILES[name]).then(d=>{
+    if(d){ put(name,d); LD[name]="ok"; } else if(!had){ LD[name]="fail"; LP[name]=null; }   // a failed refresh keeps what was already showing
+    arrived(name); return !!d; });
+}
+// What the screen in front needs beyond home.json.
+function needs(){
+  if(detail) return detail.kind==="alert"?["alerts"]:detail.kind==="company"?["companies"]:[];
+  return ({insiders:D._imode==="all"?["buys"]:[], stakes:D._smode==="all"?["stakes"]:[], watch:["flows"], browse:["companies"]})[tab]||[];
+}
+function arrived(name){
+  const stale=name==="alerts"&&D._stale; if(name==="alerts") D._stale=false;
+  if(!needs().includes(name)&&!stale) return;                 // nothing on screen depends on it
+  if(document.activeElement&&document.activeElement.id==="rq"){ if(typeof renderList==="function") renderList(); return; }
+  render();
+}
+// Start loading whatever is missing and say what to show meanwhile ("" when everything is here).
+function waitFor(names){
+  const miss=names.filter(n=>LD[n]!=="ok"); if(!miss.length) return "";
+  const failed=miss.filter(n=>LD[n]==="fail");
+  if(failed.length) return `<div class="fail"><b>Couldn't load ${failed.map(n=>FILE_TXT[n]).join(" and ")}.</b> The rest of the app still works. <u onclick="retry('${failed.join(",")}')">Try again</u></div>`;
+  miss.forEach(n=>ensure(n));
+  return `<div class="skel" style="width:70%;margin-top:16px"></div><div class="skel" style="height:54px"></div><div class="skel" style="width:55%"></div><div class="skel" style="height:54px"></div><div class="skel" style="width:62%"></div>`;
+}
+function retry(names){ names.split(",").forEach(n=>{ delete LD[n]; LP[n]=null; }); render(); }
 async function load(){
-  const [s,a,c,b,r,cfg,st,fl] = await Promise.all([j("data/summary.json"),j("data/alerts.json"),j("data/companies.json"),j("data/buys.json"),j("data/runs.json"),j("config.json"),j("data/stakes.json"),j("data/flows.json")]);
-  D.flows=fl||[];
-  D.summary=s; D.alerts=(a||[]).slice().sort((x,y)=>(y.added_at||y.date).localeCompare(x.added_at||x.date)); D.companies=c||{}; D.buys=(b||[]).slice().sort((x,y)=>y.trade_date.localeCompare(x.trade_date)); D.runs=r||[]; D.config=cfg||{}; D.stakes=(st||[]).slice().reverse();
-  D.alerts.forEach(x=>{ x.name=coName(x.name); }); Object.values(D.companies).forEach(x=>{ x.name=coName(x.name); });
+  const [h,cfg]=await Promise.all([j("data/home.json"), j("config.json")]);
+  let s=h&&h.summary, rows=h&&h.alerts;
+  if(!s){ const [s2,a2]=await Promise.all([j("data/summary.json"), j("data/alerts.json")]); s=s2; if(a2){ put("alerts",a2); LD.alerts="ok"; LP.alerts=Promise.resolve(true); } }   // no small file (older scan, or it failed): the long way
+  if(cfg) D.config=cfg;
+  if(s){
+    const newer=!D.summary||D.summary.updated!==s.updated;
+    D.summary=s; D._loadFail=false;
+    if(LD.alerts!=="ok"&&rows) put("alerts",rows);            // slim rows until the full file is in
+    if(newer&&D._loaded) Object.keys(FILES).forEach(n=>{ if(LD[n]==="ok"){ if(n==="alerts") D._stale=true; ensure(n,true); } });   // a new scan landed: refresh what is already open
+  } else if(!D.summary) D._loadFail=true;                     // nothing loaded and nothing to fall back on
   showAge();
   const typing=document.activeElement&&document.activeElement.id==="rq";
   if(!(D._loaded&&(typing||(detail&&detail.kind==="research")))) render();
+  if(!D._loaded&&s) setTimeout(()=>ensure("alerts"), 300);    // a tap on a signal is the likeliest next move, so fetch its details quietly
   D._loaded=true;
   try{ if(!localStorage.getItem("insider.intro")){ intro(); } }catch(e){}
 }
@@ -308,7 +355,7 @@ const vsSpy = s => s.median_vs_spy!=null ? s.median_vs_spy : s.avg_vs_spy;   // 
 function revisedNote(a){ const r=a.revised; if(!r) return "";
   const was=[r.label&&`${r.label}${r.score!=null?" "+r.score:""}`, r.n_insiders!=null&&`${r.n_insiders} insider${r.n_insiders===1?"":"s"}`, r.total_value!=null&&fmt.money(r.total_value)].filter(Boolean).join(", ");
   return `<div class="card box"><div class="sub" style="text-transform:uppercase;letter-spacing:.6px;font-size:10.5px;color:var(--strong)">Corrected ${fmt.date(r.on)}</div><div style="font-size:13.5px;line-height:1.5;margin-top:4px">First shown as ${esc(was)}. ${esc(r.why||"The filings were read again: people who file one form together are now counted as one buyer, and prices that cannot be right are left out.")}</div></div>`; }
-function mini(pts){ const w=66,h=30; if(!pts||pts.length<2) return `<svg width="${w}" height="${h}"></svg>`; const v=pts.map(p=>p[1]), lo=Math.min(...v), hi=Math.max(...v), sp=(hi-lo)||1;
+function mini(pts){ const w=66,h=30; if(!pts||pts.length<2) return `<svg width="${w}" height="${h}"></svg>`; const v=pts.map(p=>Array.isArray(p)?p[1]:p), lo=Math.min(...v), hi=Math.max(...v), sp=(hi-lo)||1;
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${v.map((y,i)=>(i/(v.length-1)*w).toFixed(1)+","+(h-3-(y-lo)/sp*(h-6)).toFixed(1)).join(" ")}" fill="none" stroke="var(--${v[v.length-1]>=v[0]?"up":"down"})" stroke-width="1.6" stroke-linejoin="round"/></svg>`; }
 function scorePill(score,label){ return `<span class="sp ${esc(label||"Weak")}"><b>${score??"—"}</b>${esc(label||"")}</span>`; }
 function rowMeta(a){
@@ -319,7 +366,8 @@ function rowMeta(a){
 function card(a){ return `<button class="lrow" data-alert="${esc(a.id)}"><span class="l"><span class="tk">${esc(a.ticker||"—")}</span><span class="nm">${esc(a.name)}</span><span class="meta">${rowMeta(a)}</span></span>${mini(a.spark)}${scorePill(a.score,a.label)}</button>`; }
 /* ---------- screens ---------- */
 function home(){
-  const s=D.summary; if(!s) return `<div class="empty">No scans yet.<br>The first run fills this in within 10 minutes of going live.</div>`;
+  const s=D.summary; if(!s&&D._loadFail) return `<div class="fail" style="margin-top:20px"><b>Couldn't load Insider's data.</b> Check your connection. <u onclick="load()">Try again</u></div>`;
+  if(!s) return `<div class="empty">No scans yet.<br>The first run fills this in within 10 minutes of going live.</div>`;
   const hmode=D._hmode||"newest", hk=D._hkind||"all";
   const week=D.alerts.filter(a=>fmt.days(a.date)<=7 && a.label!=="Weak");   // D.alerts is already newest-added first
   const nStrong=week.filter(a=>a.label==="Strong").length, today=new Date().toDateString(), nToday=week.filter(a=>a.added_at&&new Date(a.added_at).toDateString()===today).length;
@@ -344,7 +392,7 @@ function insiders(){
   return `<div class="what"><b>Insiders</b> — open-market purchases ${q("open-market")} by officers and directors, from SEC Form 4 ${q("form4")}. <b>Signals</b> are scored; <b>All buys</b> is the raw feed, so you can see everything the scanner read.</div>
     <div class="seg"><button class="${mode==="signals"?"on":""}" onclick="D._imode='signals';render()">Signals</button><button class="${mode==="all"?"on":""}" onclick="D._imode='all';render()">All buys</button></div>
     ${mode==="signals"?`<div class="row" style="gap:8px;margin:0 0 12px">${["all","Strong","Notable"].map(k=>`<button class="pill ${k==="all"?"Weak":k}" style="padding:7px 12px;font-size:11.5px;${f===k?"outline:2px solid var(--ink2)":""}" onclick="D._f='${k}';render()">${k==="all"?"All":k}</button>`).join("")}<span style="flex:1"></span><span class="hint">${list.length}</span></div>${list.length?list.map(card).join(""):`<div class="empty">No signals yet.</div>`}`
-    : activity()}`;
+    : (ensure("companies"), waitFor(["buys"])||activity())}`;
 }
 function stakes(){
   const list=D.alerts.filter(isStake);
@@ -353,7 +401,7 @@ function stakes(){
   return `<div class="what"><b>Big Money</b> — Schedule 13D filings ${q("13d")}: investors who crossed 5% of a company and say they intend to influence it. Known activists score highest. Passive index funds (13G) are left out.</div>
     <div class="seg"><button class="${mode==="signals"?"on":""}" onclick="D._smode='signals';render()">Signals</button><button class="${mode==="all"?"on":""}" onclick="D._smode='all';render()">All 13D filings</button></div>
     ${mode==="signals"?(list.length?list.map(card).join(""):`<div class="empty">No 13D signals yet. The feed fills from the next scan on; activist stakes arrive a few times a week.</div>`)
-    : (all.length?all.map(x=>`<div class="buy"><div><span class="tk">${esc(x.company?.ticker||x.company?.name||x.issuer)}</span> <span class="who">${esc((x.filers||[])[0]?.name||"")}${x.amendment?" · amendment":" · new"}</span></div><div class="amt">${x.percent?x.percent.toFixed(1)+"%":"—"}</div><div class="who">${esc(x.company?.name||"")}${x.score?.label?` · <span class="pill ${x.score.label}" style="padding:1px 6px">${x.score.label}</span>`:""}</div><div class="d">${fmt.date(x.filed)}</div></div>`).join(""):`<div class="empty">No 13D filings read yet.</div>`)}`;
+    : waitFor(["stakes"]) || (all.length?all.map(x=>`<div class="buy"><div><span class="tk">${esc(x.company?.ticker||x.company?.name||x.issuer)}</span> <span class="who">${esc((x.filers||[])[0]?.name||"")}${x.amendment?" · amendment":" · new"}</span></div><div class="amt">${x.percent?x.percent.toFixed(1)+"%":"—"}</div><div class="who">${esc(x.company?.name||"")}${x.score?.label?` · <span class="pill ${x.score.label}" style="padding:1px 6px">${x.score.label}</span>`:""}</div><div class="d">${fmt.date(x.filed)}</div></div>`).join(""):`<div class="empty">No 13D filings read yet.</div>`)}`;
 }
 function flowKind(f){ if(f.code==="P"&&f.ad==="A") return "buy"; if(f.code==="S"&&f.ad==="D") return f.plan_10b5_1?"plan":"sale"; if(f.code==="G") return "gift"; if(f.code==="F") return "tax"; if(f.derivative||["A","M","X","C"].includes(f.code)) return "comp"; return "other"; }
 const KIND_TXT={buy:"Open-market buy",plan:"Plan sale (10b5-1)",sale:"Discretionary sale",gift:"Gift",tax:"Shares withheld for tax",comp:"Grant / option exercise",other:"Other"};
@@ -389,7 +437,7 @@ function watch(){
   }
   return `<div class="what"><b>Watch</b> — what insiders did at the companies you follow ${q("watch")}, every open-market sale of $1M or more, and every insider options trade, in plain English with possible reasons. Sales are shown, not alerted on: most are taxes or diversification, and pre-scheduled plan sales ${q("plan")} say almost nothing about today's news.</div>
     <div class="seg"><button class="${mode==="list"?"on":""}" onclick="D._wmode='list';render()">Watchlist</button><button class="${mode==="big"?"on":""}" onclick="D._wmode='big';render()">Big sales</button><button class="${mode==="opt"?"on":""}" onclick="D._wmode='opt';render()">Options</button></div>
-    ${mode==="list"?`<div class="row" style="margin:0 0 10px"><span class="hint">${wl.join(" · ")}</span><span style="flex:1"></span>${edit}</div>`:""}${body}`;
+    ${mode==="list"?`<div class="row" style="margin:0 0 10px"><span class="hint">${wl.join(" · ")}</span><span style="flex:1"></span>${edit}</div>`:""}${waitFor(["flows"])||body}`;
 }
 function browse(){
   return `<div class="what"><b>Research</b> — look up any stock, ETF or major crypto by ticker or name. Below the search: every company with an insider buy on file in the last 4 months, ranked by its current score.</div>
@@ -482,7 +530,7 @@ function searchBody(){
     const rows=Object.values(D.companies).sort((a,b)=>b.score.score-a.score.score||b.updated.localeCompare(a.updated));
     return `${rec.length?`<h2>Recent <span style="flex:1"></span><span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400;cursor:pointer" onclick="clearRecents()">clear</span></h2>${chipsFor(rec)}`:""}
       ${wl.length?`<h2>Your watchlist</h2>${chipsFor(wl)}`:""}
-      <h2>Insider buying on file</h2>${companyRows(rows)}`;
+      <h2>Insider buying on file</h2>${waitFor(["companies"])||companyRows(rows)}`;
   }
   const local=searchLocal(q), have=new Set(local.map(r=>r.k+r.t)), extra=SYM.live.q===q?SYM.live.rows.filter(r=>!have.has(r.k+r.t)).slice(0,6):[];
   D._results=local.concat(extra);
@@ -665,7 +713,8 @@ function render(){
     const key=detail.kind==="research" ? "r:"+detail.item.k+":"+detail.item.t : detail.kind+":"+detail.id, keep=pg.dataset.key===key?body.scrollTop:0;
     D._pp=null;
     const a = detail.kind==="alert" ? D.alerts.find(x=>x.id===detail.id)||{} : detail.kind==="company" ? D.companies[detail.id]||{} : null;
-    body.innerHTML = detail.kind==="research" ? researchView(detail.item) : detailView(a, detail.kind==="company");
+    const wait = waitFor(needs());      // the slim row has the name; the rest of the page arrives with the full file
+    body.innerHTML = detail.kind==="research" ? researchView(detail.item) : wait ? `<div class="detail"><div class="pname">${esc(a.name||"")}</div>${wait}</div>` : detailView(a, detail.kind==="company");
     $("#ptitle").textContent = detail.kind==="research" ? detail.item.t : (a.ticker||"");
     pg.dataset.key=key; body.scrollTop=keep; pg.classList.add("open"); pg.setAttribute("aria-hidden","false");
     if(D._mainTab!==tab) renderTab();
@@ -685,7 +734,7 @@ function renderTab(){
 }
 function bind(){
   document.querySelectorAll("[data-alert]").forEach(el=>el.onclick=()=>openDetail({kind:"alert",id:el.dataset.alert}));
-  document.querySelectorAll("[data-co]").forEach(el=>el.onclick=()=>{ if(D.companies[el.dataset.co]) openDetail({kind:"company",id:el.dataset.co}); });
+  document.querySelectorAll("[data-co]").forEach(el=>el.onclick=()=>ensure("companies").then(ok=>{ if(D.companies[el.dataset.co]) openDetail({kind:"company",id:el.dataset.co}); else if(!ok) toast("Couldn't load the company pages. Try again in a moment."); }));
   document.querySelectorAll("[data-rs]").forEach(el=>el.onclick=()=>{ const r=(D._results||[])[+el.dataset.rs]; if(r) openResearch(r); });
   document.querySelectorAll("[data-chip]").forEach(el=>el.onclick=()=>{ try{ openResearch(JSON.parse(el.dataset.chip)); }catch(e){} });
 }
