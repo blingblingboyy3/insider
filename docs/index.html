@@ -754,7 +754,7 @@ function chgHTML(d,base){ const up=d>=0, pc=base?Math.abs(d/base*100):0; return 
 // the dots on the chart: each insider purchase, and the day the alert or filing arrived
 function marksFor(a, sc, isCompany){ const out=[];
   ((sc&&sc.buyers)||a.buyers||[]).forEach(b=>(b.trades||[]).forEach(t=>{ if(!t.date) return;
-    out.push({d:t.date, label:`${b.name} bought ${fmt.money(t.value)}`, html:`<div class="mrow"><div><b>${esc(b.name)}</b><div class="sub">${esc(b.title||b.role||"Insider")} · ${esc(t.type||"Purchase")}${t.plan?" · 10b5-1 plan":""}${t.direct===false?" · indirect":""}</div>${t.filed?`<div class="sub">${fmt.lag(t.date,t.filed)}</div>`:""}</div><div class="num" style="text-align:right;white-space:nowrap"><b>${fmt.money(t.value)}</b><div class="sub">${fmt.int(t.shares)} @ ${fmt.px(t.price)}</div></div></div>`}); }));
+    out.push({d:t.date, who:b.name, role:b.title||b.role||"Insider", value:t.value||0, shares:t.shares||0, label:`${b.name} bought ${fmt.money(t.value)}`, html:`<div class="mrow"><div><b>${esc(b.name)}</b><div class="sub">${esc(b.title||b.role||"Insider")} · ${esc(t.type||"Purchase")}${t.plan?" · 10b5-1 plan":""}${t.direct===false?" · indirect":""}</div>${t.filed?`<div class="sub">${fmt.lag(t.date,t.filed)}</div>`:""}</div><div class="num" style="text-align:right;white-space:nowrap"><b>${fmt.money(t.value)}</b><div class="sub">${fmt.int(t.shares)} @ ${fmt.px(t.price)}</div></div></div>`}); }));
   if(isStake(a)&&a.date) out.push({d:a.date, label:`${a.lead||"Holder"} filed a 13D`, html:`<div class="mrow"><div><b>${esc(a.lead||"")}</b><div class="sub">${esc(a.form||"Schedule 13D")} · ${a.amendment?"amendment":"new filing"}</div></div><div class="num" style="text-align:right"><b>${(a.percent||0).toFixed(1)}%</b><div class="sub">${fmt.money(a.stake_value)}</div></div></div>`});
   if(isOpt(a)&&a.trade&&a.trade.trade_date) out.push({d:a.trade.trade_date, label:"Insider options trade", html:`<div class="mrow"><div><b>${esc(a.owner?.name||"")}</b><div class="sub">${esc(a.plain||"")}</div></div><div class="num"><b>${fmt.money(a.trade.value)}</b></div></div>`});
   if(!isCompany&&!isStake(a)&&a.date&&a.label) out.push({d:a.date, label:`${a.label} alert added`, html:`<div class="mrow"><div><b>${esc(a.label)} alert</b><div class="sub">Added to Insider${a.added_at?" "+esc(fmt.when(a.added_at)):""}</div></div><div class="num"><b>${a.score}</b></div></div>`});
@@ -812,7 +812,13 @@ function ppScrub(x){ const rows=PP.rows; if(!rows||rows.length<2) return; const 
   const near=Object.keys(PP.groups).map(Number).sort((a,b)=>Math.abs(a-i)-Math.abs(b-i))[0], hit=near!=null&&Math.abs(PP.X(near)-PP.X(i))<=7?PP.groups[near]:null;
   $("#ppr").innerHTML=`<b>${esc(when)}</b>`+(hit?` · <span class="mkt">● ${esc(hit[0].label)}${hit.length>1?` +${hit.length-1} more`:""}</span>`:"");
   if(hit&&PP._hit!==near&&navigator.vibrate) navigator.vibrate(6); PP._hit=hit?near:null; }
-function ppMarks(i){ const g=PP.groups[i]; if(!g) return; sheet(`<h3>${esc(new Date(PP.rows[i].d+"T12:00:00").toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"}))}</h3><p>${g.length} event${g.length===1?"":"s"} on or just before this day · close ${pxFmt(PP.rows[i].c)}</p><div style="height:10px"></div>${g.map(x=>x.html).join("")}`); }
+function ppMarks(i){ const g=PP.groups[i]; if(!g) return;
+  // several purchases by one person on the same day read as one line with the total
+  const by={}, rows=[]; g.forEach(x=>{ if(x.who){ (by[x.who]=by[x.who]||[]).push(x); } });
+  const done=new Set(); g.forEach(x=>{ const same=x.who&&by[x.who]; if(same&&same.length>2){ if(done.has(x.who)) return; done.add(x.who); const v=same.reduce((t,y)=>t+y.value,0), sh=same.reduce((t,y)=>t+y.shares,0);
+      rows.push(`<div class="mrow"><div><b>${esc(x.who)}</b><div class="sub">${esc(x.role)} · ${same.length} purchases this day</div></div><div class="num" style="text-align:right;white-space:nowrap"><b>${fmt.money(v)}</b><div class="sub">${fmt.int(sh)} @ about ${fmt.px(sh?v/sh:null)}</div></div></div>`); }
+    else rows.push(x.html); });
+  sheet(`<h3>${esc(new Date(PP.rows[i].d+"T12:00:00").toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric",year:"numeric"}))}</h3><p>Close ${pxFmt(PP.rows[i].c)}. Filings dated on or just before this day.</p><div style="height:10px"></div>${rows.join("")}`); }
 function ppBind(){ const w=$("#ppw"), rg=$("#pprg"); if(!w) return; let on=false, timer=null, sx=0, sy=0;
   // a short hold or a sideways move starts reading the chart, so the page can still scroll up and down
   w.onpointerdown=e=>{ if(e.target.closest(".mk")||e.clientX<24) return; sx=e.clientX; sy=e.clientY; clearTimeout(timer);
