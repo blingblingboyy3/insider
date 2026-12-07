@@ -132,23 +132,42 @@ td.note{font-size:11.5px;color:var(--ink3);padding-top:0;line-height:1.4}
 .intro .row{align-items:flex-start;gap:12px;margin:12px 0;font-size:13.5px;color:var(--ink2);line-height:1.5}
 .intro .row b{color:var(--ink)}
 .intro .kind,.intro .pill{margin-top:3px;flex:none}
+header .hsearch{background:none;border:0;padding:6px;margin:-6px -6px -6px 0;color:var(--ink2);display:grid;place-items:center}
+header .hsearch svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round}
+.sbar{display:flex;align-items:center;gap:8px;background:var(--bg2);border:1px solid var(--line2);border-radius:12px;padding:0 10px 0 12px;margin:6px 0 4px}
+.sbar svg{width:17px;height:17px;stroke:var(--ink3);fill:none;stroke-width:2;stroke-linecap:round;flex:none}
+.sbar input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--ink);font:16px var(--sans);padding:11px 0;-webkit-appearance:none;appearance:none}
+.sbar input::placeholder{color:var(--ink3)}.sbar input::-webkit-search-cancel-button{display:none}
+.sbar button{background:var(--bg3);border:0;color:var(--ink2);width:22px;height:22px;border-radius:50%;font:600 13px/1 var(--sans);padding:0;flex:none}
+.sg{display:grid;grid-template-columns:minmax(58px,auto) 1fr auto;gap:2px 10px;align-items:center;padding:12px 2px;border-bottom:1px solid var(--line);cursor:pointer}
+.sg:active{background:var(--bg2)}.sg .tk{font-size:15px}.sg .nm{font-size:13px}.sg .nm b{color:var(--ink);font-weight:600}
+.sg .sig{grid-column:2/4;font-size:11.5px;color:var(--ink3)}
+.ty{font:600 9.5px var(--mono);letter-spacing:.6px;text-transform:uppercase;padding:2px 6px;border-radius:5px;color:var(--ink2);background:var(--bg3);white-space:nowrap}
+.ty.crypto{color:var(--strong);background:var(--strong2)}.ty.etf{color:var(--blue);background:var(--blue2)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--strong);display:inline-block;margin-right:5px}
+.chip.tap{cursor:pointer}.chip.tap:active{background:var(--line)}
+.fail{border:1px solid rgba(255,181,71,.35);background:var(--strong2);border-radius:12px;padding:10px 12px;font-size:12.5px;color:var(--ink2);margin:8px 0}
+.fail b{color:var(--strong)}.fail u{color:var(--ink);cursor:pointer}
+.px{font:600 30px/1 var(--mono);letter-spacing:-.5px}
+.skel{height:14px;border-radius:6px;background:linear-gradient(90deg,var(--bg3),var(--line),var(--bg3));background-size:200% 100%;animation:sk 1.2s linear infinite;margin:8px 0}
+@keyframes sk{to{background-position:-200% 0}}
 .quote{border-left:2px solid var(--line2);padding:4px 0 4px 10px;color:var(--ink2);font-size:13px;line-height:1.5;margin-top:8px;font-style:italic}
 </style>
 </head>
 <body>
-<header><div class="mark">I</div><h1>Insider</h1><div class="upd" id="upd"></div></header>
+<header><div class="mark">I</div><h1>Insider</h1><div class="upd" id="upd"></div><button class="hsearch" aria-label="Search any stock, ETF or crypto" onclick="openSearch()"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg></button></header>
 <main id="main"></main>
 <nav class="tabs">
   <button data-tab="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 12l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</button>
   <button data-tab="insiders"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/></svg>Insiders</button>
   <button data-tab="stakes"><svg viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V10l7-6 7 6v11"/><path d="M9 21v-6h6v6"/></svg>Big Money</button>
   <button data-tab="watch"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>Watch</button>
-  <button data-tab="browse"><svg viewBox="0 0 24 24"><path d="M4 19V5"/><path d="M8 19v-7"/><path d="M12 19V9"/><path d="M16 19v-4"/><path d="M20 19V7"/></svg>Companies</button>
+  <button data-tab="browse"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>Research</button>
   <button data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg>Settings</button>
 </nav>
 <script>
 const $ = s => document.querySelector(s);
-const D = {summary:null, alerts:[], companies:{}, buys:[], runs:[], config:{}, stakes:[]};
+const D = {summary:null, alerts:[], companies:{}, buys:[], runs:[], config:{}, stakes:[], flows:[]};
 let tab = "home", detail = null;
 try{ D._hmode = localStorage.getItem("insider.hmode") || "newest"; }catch(e){}
 const fmt = {
@@ -189,7 +208,9 @@ async function load(){
   D.flows=fl||[];
   D.summary=s; D.alerts=(a||[]).slice().sort((x,y)=>(y.added_at||y.date).localeCompare(x.added_at||x.date)); D.companies=c||{}; D.buys=(b||[]).slice().sort((x,y)=>y.trade_date.localeCompare(x.trade_date)); D.runs=r||[]; D.config=cfg||{}; D.stakes=(st||[]).slice().reverse();
   $("#upd").textContent = s ? "scan " + fmt.ago(s.updated) : "";
-  render();
+  const typing=document.activeElement&&document.activeElement.id==="rq";
+  if(!(D._loaded&&(typing||(detail&&detail.kind==="research")))) render();
+  D._loaded=true;
   try{ if(!localStorage.getItem("insider.intro")){ intro(); } }catch(e){}
 }
 const isStake = a => a.kind==="13d";
@@ -304,12 +325,161 @@ function watch(){
     ${mode==="list"?`<div class="row" style="margin:0 0 10px"><span class="hint">${wl.join(" · ")}</span><span style="flex:1"></span>${edit}</div>`:""}${body}`;
 }
 function browse(){
-  const qq=(D._q||"").toLowerCase(); const rows=Object.values(D.companies).filter(c=>!qq||(c.ticker||"").toLowerCase().includes(qq)||(c.name||"").toLowerCase().includes(qq)).sort((a,b)=>b.score.score-a.score.score||b.updated.localeCompare(a.updated));
-  return `<div class="what"><b>Companies</b> — every company with an insider buy on file in the last 4 months, ranked by its current score. Most are Weak; that's the point of the ranking.</div><input class="search" placeholder="Search ticker or company" value="${esc(D._q||"")}" oninput="D._q=this.value;renderList()"><div id="list">${companyRows(rows)}</div>`;
+  return `<div class="what"><b>Research</b> — look up any stock, ETF or major crypto by ticker or name. Below the search: every company with an insider buy on file in the last 4 months, ranked by its current score.</div>
+    <div class="sbar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg><input id="rq" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search any stock, ETF or crypto" value="${esc(D._q||"")}" onfocus="ensureSymbols()" oninput="D._q=this.value;renderList()" onkeydown="if(event.key==='Enter'){event.preventDefault();openFirst()}"><button id="rqx" aria-label="Clear" style="${D._q?"":"display:none"}" onclick="clearSearch()">×</button></div>
+    <div id="list">${searchBody()}</div>`;
 }
 function companyRows(rows){ if(!rows.length) return `<div class="empty">Nothing tracked yet.</div>`;
   return rows.slice(0,200).map(c=>`<div class="card tap" data-co="${esc(c.ticker||"cik"+c.cik)}" style="padding:12px 14px"><div class="row">${ring(c.score.score,c.score.label)}<div style="flex:1;min-width:0"><div class="row" style="gap:8px"><span class="tk">${esc(c.ticker||"—")}</span><span class="pill ${c.score.label}">${c.score.label}</span></div><div class="nm">${esc(c.name)}</div></div><div style="text-align:right"><div class="num" style="font-size:13px">${fmt.money(c.score.total_value)}</div><div class="num" style="font-size:11px;color:var(--ink3)">${c.score.n_insiders} insider${c.score.n_insiders===1?"":"s"} · ${fmt.date(c.score.last_trade)}</div></div></div></div>`).join(""); }
-function renderList(){ const qq=(D._q||"").toLowerCase(); const rows=Object.values(D.companies).filter(c=>!qq||(c.ticker||"").toLowerCase().includes(qq)||(c.name||"").toLowerCase().includes(qq)).sort((a,b)=>b.score.score-a.score.score); $("#list").innerHTML=companyRows(rows); bind(); }
+function renderList(){ const x=$("#rqx"); if(x) x.style.display=D._q?"":"none"; const l=$("#list"); if(!l) return; l.innerHTML=searchBody(); bind(); if((D._q||"").trim()) ensureSymbols(); liveLookup(); }
+/* ---------- research: search ---------- */
+const DATA_API = "https://insider-data.christianreid03.workers.dev";   // the read-only insider-data Worker (cloudflare/insider-data.js)
+async function api(path, ms=12000){   // {ok, source, json|text, error}; never throws
+  const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(), ms);
+  try{ const r=await fetch(DATA_API+path,{signal:ctl.signal}); const source=r.headers.get("x-source")||"", ct=r.headers.get("content-type")||"";
+    if(!r.ok) return {ok:false, status:r.status, source};
+    return ct.includes("json") ? {ok:true, source, json:await r.json()} : {ok:true, source, text:await r.text()};
+  }catch(e){ return {ok:false, status:0, error:String(e&&e.name||e)}; } finally{ clearTimeout(timer); }
+}
+// Major ETFs. The SEC's ticker list leaves out most fund-style ETFs (QQQ, VOO, VTI…), so these are built in.
+const ETFS = "SPY|SPDR S&P 500 ETF Trust;VOO|Vanguard S&P 500 ETF;IVV|iShares Core S&P 500 ETF;QQQ|Invesco QQQ Trust (Nasdaq-100);QQQM|Invesco Nasdaq-100 ETF;VTI|Vanguard Total Stock Market ETF;DIA|SPDR Dow Jones Industrial Average ETF;IWM|iShares Russell 2000 ETF;IWF|iShares Russell 1000 Growth ETF;IWD|iShares Russell 1000 Value ETF;IJH|iShares Core S&P Mid-Cap ETF;IJR|iShares Core S&P Small-Cap ETF;MDY|SPDR S&P MidCap 400 ETF;RSP|Invesco S&P 500 Equal Weight ETF;VUG|Vanguard Growth ETF;VTV|Vanguard Value ETF;VB|Vanguard Small-Cap ETF;VO|Vanguard Mid-Cap ETF;VIG|Vanguard Dividend Appreciation ETF;VYM|Vanguard High Dividend Yield ETF;SCHD|Schwab US Dividend Equity ETF;SCHX|Schwab US Large-Cap ETF;SCHB|Schwab US Broad Market ETF;SCHG|Schwab US Large-Cap Growth ETF;JEPI|JPMorgan Equity Premium Income ETF;JEPQ|JPMorgan Nasdaq Equity Premium Income ETF;VXUS|Vanguard Total International Stock ETF;VEA|Vanguard Developed Markets ETF;VWO|Vanguard Emerging Markets ETF;VT|Vanguard Total World Stock ETF;IEFA|iShares Core MSCI EAFE ETF;EFA|iShares MSCI EAFE ETF;IEMG|iShares Core MSCI Emerging Markets ETF;EEM|iShares MSCI Emerging Markets ETF;EWJ|iShares MSCI Japan ETF;EWZ|iShares MSCI Brazil ETF;FXI|iShares China Large-Cap ETF;KWEB|KraneShares CSI China Internet ETF;INDA|iShares MSCI India ETF;XLK|Technology Select Sector SPDR;XLF|Financial Select Sector SPDR;XLE|Energy Select Sector SPDR;XLV|Health Care Select Sector SPDR;XLY|Consumer Discretionary Select Sector SPDR;XLP|Consumer Staples Select Sector SPDR;XLI|Industrial Select Sector SPDR;XLU|Utilities Select Sector SPDR;XLB|Materials Select Sector SPDR;XLRE|Real Estate Select Sector SPDR;XLC|Communication Services Select Sector SPDR;VGT|Vanguard Information Technology ETF;VNQ|Vanguard Real Estate ETF;SMH|VanEck Semiconductor ETF;SOXX|iShares Semiconductor ETF;XBI|SPDR S&P Biotech ETF;IBB|iShares Biotechnology ETF;KRE|SPDR S&P Regional Banking ETF;KBE|SPDR S&P Bank ETF;XOP|SPDR S&P Oil & Gas Exploration & Production ETF;XHB|SPDR S&P Homebuilders ETF;ITB|iShares US Home Construction ETF;XRT|SPDR S&P Retail ETF;ITA|iShares US Aerospace & Defense ETF;IYR|iShares US Real Estate ETF;TAN|Invesco Solar ETF;ICLN|iShares Global Clean Energy ETF;LIT|Global X Lithium & Battery Tech ETF;URA|Global X Uranium ETF;BOTZ|Global X Robotics & Artificial Intelligence ETF;CIBR|First Trust Nasdaq Cybersecurity ETF;HACK|Amplify Cybersecurity ETF;JETS|US Global Jets ETF;ARKK|ARK Innovation ETF;ARKG|ARK Genomic Revolution ETF;ARKW|ARK Next Generation Internet ETF;GDX|VanEck Gold Miners ETF;GDXJ|VanEck Junior Gold Miners ETF;GLD|SPDR Gold Shares;IAU|iShares Gold Trust;SLV|iShares Silver Trust;USO|United States Oil Fund;UNG|United States Natural Gas Fund;DBC|Invesco DB Commodity Index Tracking Fund;BND|Vanguard Total Bond Market ETF;AGG|iShares Core US Aggregate Bond ETF;TLT|iShares 20+ Year Treasury Bond ETF;IEF|iShares 7-10 Year Treasury Bond ETF;SHY|iShares 1-3 Year Treasury Bond ETF;SGOV|iShares 0-3 Month Treasury Bond ETF;BIL|SPDR Bloomberg 1-3 Month T-Bill ETF;LQD|iShares Investment Grade Corporate Bond ETF;HYG|iShares High Yield Corporate Bond ETF;JNK|SPDR Bloomberg High Yield Bond ETF;TIP|iShares TIPS Bond ETF;MUB|iShares National Muni Bond ETF;TQQQ|ProShares UltraPro QQQ (3x);SQQQ|ProShares UltraPro Short QQQ (-3x);SPXL|Direxion Daily S&P 500 Bull 3X;SPXS|Direxion Daily S&P 500 Bear 3X;SOXL|Direxion Daily Semiconductor Bull 3X;SOXS|Direxion Daily Semiconductor Bear 3X;UPRO|ProShares UltraPro S&P 500 (3x);SSO|ProShares Ultra S&P 500 (2x);SH|ProShares Short S&P 500;TNA|Direxion Daily Small Cap Bull 3X;UVXY|ProShares Ultra VIX Short-Term Futures ETF;VXX|iPath Series B S&P 500 VIX Short-Term Futures ETN;IBIT|iShares Bitcoin Trust ETF;FBTC|Fidelity Wise Origin Bitcoin Fund;GBTC|Grayscale Bitcoin Trust ETF;ARKB|ARK 21Shares Bitcoin ETF;BITB|Bitwise Bitcoin ETF;BITO|ProShares Bitcoin ETF;ETHA|iShares Ethereum Trust ETF;ETHE|Grayscale Ethereum Trust ETF;FETH|Fidelity Ethereum Fund";
+// Used only if the coin list can't be downloaded, so the biggest coins are always searchable.
+const COINS0 = "BTC|Bitcoin|bitcoin;ETH|Ethereum|ethereum;XRP|XRP|ripple;SOL|Solana|solana;BNB|BNB|binancecoin;DOGE|Dogecoin|dogecoin;ADA|Cardano|cardano;TRX|TRON|tron;LINK|Chainlink|chainlink;AVAX|Avalanche|avalanche-2;XLM|Stellar|stellar;LTC|Litecoin|litecoin;BCH|Bitcoin Cash|bitcoin-cash;DOT|Polkadot|polkadot;SUI|Sui|sui;HBAR|Hedera|hedera-hashgraph;SHIB|Shiba Inu|shiba-inu;UNI|Uniswap|uniswap;USDT|Tether|tether;USDC|USDC|usd-coin";
+// Names people type that the official name doesn't contain.
+const ALIAS = {XRP:"RIPPLE", ETH:"ETHER", BNB:"BINANCE COIN", GOOGL:"GOOGLE", GOOG:"GOOGLE", META:"FACEBOOK", "BRK-B":"BERKSHIRE HATHAWAY B", "BRK-A":"BERKSHIRE HATHAWAY A", SPY:"S&P 500 SP500", QQQ:"NASDAQ 100", DIA:"DOW JONES"};
+const SYM = {rows:null, at:0, loading:false, failed:[], live:{q:"", rows:[], busy:false}};
+// SEC names arrive like "TOYOTA MOTOR CORP/" or "NVIDIA CORP": drop the filing suffix and soften ALL CAPS.
+const SMALL={INC:"Inc",CORP:"Corp",CO:"Co",LTD:"Ltd",PLC:"plc",THE:"The",OF:"of",AND:"and",FOR:"for",NEW:"New",DE:"de",LA:"La"};
+function nice(n){ n=String(n||"").replace(/\s*\/[A-Z]{0,4}\/?\s*$/,"").replace(/\\+$/,"").trim(); if(n!==n.toUpperCase()||n.length<4) return n;
+  return n.split(" ").map(w=>{ const b=w.replace(/[.,]/g,""); if(SMALL[b]) return w.replace(b,SMALL[b]); if(b.length<=3||/[&\d]/.test(w)) return w; return w[0]+w.slice(1).toLowerCase(); }).join(" "); }
+function buildSymbols(stocks, coins){
+  const etfList=ETFS.split(";").map(x=>x.split("|")), etf=new Map(etfList), etfPos=new Map(etfList.map((x,i)=>[x[0],i])), rows=[], seen=new Set();
+  (stocks||[]).forEach((r,i)=>{ const t=r[0]; if(!t||seen.has("s"+t)) return; seen.add("s"+t); const isEtf=etf.has(t)||/\bETFS?\b/i.test(r[1]); rows.push({t, n:isEtf&&etf.get(t)||nice(r[1]), k:isEtf?"etf":"stock", x:r[2]||"", cik:r[3], i:etfPos.has(t)?etfPos.get(t):i}); });
+  etf.forEach((n,t)=>{ if(!seen.has("s"+t)){ seen.add("s"+t); rows.push({t, n, k:"etf", x:"", i:etfPos.get(t)}); } });
+  (coins||COINS0.split(";").map((x,i)=>{ const [t,n,id]=x.split("|"); return [t,n,id,i+1]; })).forEach(c=>{ if(!c[0]||seen.has("c"+c[0])) return; seen.add("c"+c[0]); rows.push({t:c[0], n:c[1], k:"crypto", id:c[2], rank:c[3], i:c[3]*8}); });
+  rows.forEach(r=>{ r.T=r.t.toUpperCase(); r.N=r.n.toUpperCase(); r.A=ALIAS[r.T]||""; });
+  return rows;
+}
+async function ensureSymbols(force){
+  if(SYM.loading) return; const DAYMS=864e5;
+  if(!SYM.rows){ try{ const c=JSON.parse(localStorage.getItem("insider.sym")||"null"); if(c&&c.s&&c.s.length>1000){ SYM.rows=buildSymbols(c.s,c.c); SYM.at=c.at; } }catch(e){} }
+  if(SYM.rows && Date.now()-SYM.at<DAYMS && !force && !SYM.failed.length) return;
+  SYM.loading=true; if(!SYM.rows) refreshList();
+  const [st,co]=await Promise.all([api("/symbols/stocks",20000), api("/symbols/crypto",20000)]);
+  let s=null, c=null; SYM.failed=[];
+  if(st.ok&&st.json&&st.json.data){ const f=st.json.fields, ix=k=>f.indexOf(k); s=st.json.data.map(r=>[r[ix("ticker")], r[ix("name")], r[ix("exchange")], r[ix("cik")]]); } else SYM.failed.push("stocks");
+  if(co.ok&&Array.isArray(co.json)){ c=co.json.map(x=>[String(x.symbol||"").toUpperCase(), x.name, x.id, x.market_cap_rank||x.rank||999]).filter(x=>x[0]&&x[1]).sort((a,b)=>a[3]-b[3]); } else SYM.failed.push("coins");
+  let old=null; try{ old=JSON.parse(localStorage.getItem("insider.sym")||"null"); }catch(e){}
+  s=s||(old&&old.s)||null; c=c||(old&&old.c)||null;
+  SYM.rows=buildSymbols(s,c); SYM.at=Date.now(); SYM.loading=false;
+  if(s&&!SYM.failed.length){ try{ localStorage.setItem("insider.sym", JSON.stringify({at:SYM.at, s, c})); }catch(e){} }
+  refreshList();
+}
+function refreshList(){ const l=$("#list"); if(l&&tab==="browse"&&!detail){ l.innerHTML=searchBody(); bind(); } }
+function signalFor(t){ if(!t) return ""; const a=D.alerts.find(x=>x.ticker===t&&x.label!=="Weak"); if(a) return `${a.label} ${KIND_LABEL(a).toLowerCase()} alert · ${fmt.date(a.date)}`; const c=D.companies[t]; if(c) return `Insider buying on file · score ${c.score.score}`; return ""; }
+function searchLocal(q){
+  const Q=q.trim().toUpperCase(); if(!Q) return [];
+  const rows=SYM.rows||buildSymbols(Object.values(D.companies).filter(c=>c.ticker).map(c=>[c.ticker,c.name,"",c.cik]), null);
+  const wl=new Set((D.summary&&D.summary.watchlist)||[]), out=[];
+  for(const r of rows){ let sc=0;
+    if(r.T===Q) sc=100; else if(r.T.startsWith(Q)) sc=80-(r.T.length-Q.length); else if(Q.length>=2){ const p=r.N.indexOf(Q); if(p===0) sc=62; else if(p>0&&/[\s\-.(&]/.test(r.N[p-1])) sc=52; else if(p>0&&Q.length>=3) sc=30; if(r.A&&Q.length>=3&&(" "+r.A).includes(" "+Q)) sc=Math.max(sc,64); }
+    if(!sc) continue;
+    if(r.k==="crypto"){ if(r.rank<=30) sc+=6; else if(r.rank>100) sc-=12; }
+    if(r.k!=="crypto"){ if(wl.has(r.t)) sc+=4; if(D.companies[r.t]) sc+=2; if(r.i<300) sc+=3; else if(r.i<1500) sc+=1; }
+    out.push({r,sc}); }
+  out.sort((a,b)=>b.sc-a.sc||a.r.i-b.r.i||a.r.t.localeCompare(b.r.t));
+  return out.slice(0,8).map(o=>o.r);
+}
+let _liveTimer=null;
+function liveLookup(){   // anything the saved list doesn't know: ask Yahoo through the Worker, after a short pause in typing
+  const q=(D._q||"").trim(); clearTimeout(_liveTimer);
+  if(q.length<2||!/^[\w .&\-]{2,40}$/.test(q)||searchLocal(q).length>=3||(SYM.loading&&!SYM.rows)){ return; }
+  if(SYM.live.q===q) return;
+  _liveTimer=setTimeout(async()=>{ SYM.live={q, rows:[], busy:true}; refreshList();
+    const r=await api("/search?q="+encodeURIComponent(q)); if((D._q||"").trim()!==q) return;
+    const kind={EQUITY:"stock",ETF:"etf",CRYPTOCURRENCY:"crypto"}, rows=[];
+    if(r.ok&&r.json) for(const y of (r.json.quotes||[])){ const k=kind[y.quoteType]; if(!k||!y.symbol) continue; if(k==="crypto"&&!/-USD$/.test(y.symbol)) continue;
+      rows.push({t:k==="crypto"?y.symbol.replace(/-USD$/,""):y.symbol, n:y.longname||y.shortname||y.symbol, k, x:y.exchDisp||"", live:true}); }
+    SYM.live={q, rows, busy:false, failed:!r.ok}; refreshList(); }, 350);
+}
+function hi(text, q){ const t=String(text), p=t.toUpperCase().indexOf(q.trim().toUpperCase()); if(p<0||!q.trim()) return esc(t); return esc(t.slice(0,p))+"<b>"+esc(t.slice(p,p+q.trim().length))+"</b>"+esc(t.slice(p+q.trim().length)); }
+const TYPE_TXT={stock:"Stock",etf:"ETF",crypto:"Crypto"};
+function sugRow(r,i,q){ const sig=r.k==="crypto"?"":signalFor(r.t);
+  return `<div class="sg" data-rs="${i}"><span class="tk">${hi(r.t,q)}</span><span class="nm">${hi(r.n,q)}</span><span class="ty ${r.k}">${TYPE_TXT[r.k]}</span>${sig?`<span></span><span class="sig"><span class="dot"></span>${esc(sig)}</span>`:""}</div>`; }
+function recents(){ try{ return JSON.parse(localStorage.getItem("insider.recent")||"[]"); }catch(e){ return []; } }
+function chipsFor(list){ return `<div class="chips" style="margin-top:0">${list.map((r,i)=>`<span class="chip tap" data-chip='${esc(JSON.stringify(r))}'><b>${esc(r.t)}</b>${r.k==="crypto"?' <span style="color:var(--strong)">●</span>':""}</span>`).join("")}</div>`; }
+function searchBody(){
+  const q=(D._q||"").trim();
+  if(!q){
+    const rec=recents(), wl=((D.summary&&D.summary.watchlist)||[]).map(t=>({t, n:(D.flows.find(f=>f.company.ticker===t)||{company:{}}).company.name||t, k:"stock"}));
+    const rows=Object.values(D.companies).sort((a,b)=>b.score.score-a.score.score||b.updated.localeCompare(a.updated));
+    return `${rec.length?`<h2>Recent <span style="flex:1"></span><span class="hint" style="text-transform:none;letter-spacing:0;font-weight:400;cursor:pointer" onclick="clearRecents()">clear</span></h2>${chipsFor(rec)}`:""}
+      ${wl.length?`<h2>Your watchlist</h2>${chipsFor(wl)}`:""}
+      <h2>Insider buying on file</h2>${companyRows(rows)}`;
+  }
+  const local=searchLocal(q), have=new Set(local.map(r=>r.k+r.t)), extra=SYM.live.q===q?SYM.live.rows.filter(r=>!have.has(r.k+r.t)).slice(0,6):[];
+  D._results=local.concat(extra);
+  const loading=SYM.loading&&!SYM.rows, busy=SYM.live.q===q&&SYM.live.busy;
+  return `${SYM.failed.length?`<div class="fail"><b>Couldn't load the full ${SYM.failed.join(" and ")} list.</b> Showing what's saved on this phone, plus a live lookup. <u onclick="ensureSymbols(true)">Try again</u></div>`:""}
+    ${local.map((r,i)=>sugRow(r,i,q)).join("")}
+    ${extra.length?`<div class="sec">More matches</div>${extra.map((r,i)=>sugRow(r,local.length+i,q)).join("")}`:""}
+    ${loading?`<div class="skel" style="width:70%"></div><div class="skel" style="width:55%"></div><div class="hint">Getting the list of stocks, ETFs and coins (first search only)…</div>`:""}
+    ${busy?`<div class="hint" style="padding:10px 2px">Looking further…</div>`:""}
+    ${!D._results.length&&!loading&&!busy?`<div class="empty">Nothing matches “${esc(q)}”.<br>Try the ticker (AAPL) or part of the name (Apple).</div>`:""}`;
+}
+function openSearch(){ tab="browse"; detail=null; render(); const i=$("#rq"); if(i){ i.focus(); i.select(); } ensureSymbols(); }
+function clearSearch(){ D._q=""; renderList(); const i=$("#rq"); if(i){ i.value=""; i.focus(); } }
+function clearRecents(){ try{ localStorage.removeItem("insider.recent"); }catch(e){} renderList(); }
+function openFirst(){ if(D._results&&D._results.length&&(D._q||"").trim()) openResearch(D._results[0]); }
+function openResearch(r){
+  const item={t:r.t, n:r.n, k:r.k, x:r.x||"", cik:r.cik||null, id:r.id||null};
+  if(!item.cik&&item.k!=="crypto"&&SYM.rows){ const m=SYM.rows.find(x=>x.k!=="crypto"&&x.t===item.t); if(m){ item.cik=m.cik||null; item.x=item.x||m.x; if(item.n===item.t) item.n=m.n; } }
+  try{ const rec=recents().filter(x=>!(x.t===item.t&&x.k===item.k)); rec.unshift(item); localStorage.setItem("insider.recent", JSON.stringify(rec.slice(0,8))); }catch(e){}
+  const i=$("#rq"); if(i) i.blur();
+  tab="browse"; detail={kind:"research", item}; render();
+}
+/* ---------- research: product page (step 3 = price check only; the full breakdown is step 4) ---------- */
+const RS = {};   // price data per symbol, kept while the app is open
+function normChart(source, j){   // every source → {rows:[{d,c,v,h,l}] oldest first}
+  const day=t=>new Date(t*1000).toISOString().slice(0,10), num=x=>Number(String(x).replace(/[$,]/g,""));
+  let rows=[];
+  if(source.startsWith("yahoo")){ const r=j.chart.result[0], q=r.indicators.quote[0]; rows=(r.timestamp||[]).map((t,i)=>({d:day(t+(r.meta.gmtoffset||0)), t, c:q.close[i], v:q.volume[i], h:q.high[i], l:q.low[i]})).filter(x=>x.c!=null); }
+  else if(source==="nasdaq"){ rows=(j.data.tradesTable.rows||[]).map(x=>{ const [m,d,y]=x.date.split("/"); return {d:`${y}-${m}-${d}`, c:num(x.close), v:num(x.volume), h:num(x.high), l:num(x.low)}; }).filter(x=>x.c).reverse(); }
+  else if(source==="coinbase"){ rows=j.map(x=>({d:day(x[0]), t:x[0], l:x[1], h:x[2], c:x[4], v:x[5]})).reverse(); }
+  else if(source==="kraken"){ rows=Object.values(j.result)[0].map(x=>({d:day(x[0]), t:x[0], h:+x[2], l:+x[3], c:+x[4], v:+x[6]})); }
+  return {rows, source};
+}
+const SRC_TXT={yahoo:"Yahoo Finance","yahoo-2":"Yahoo Finance",nasdaq:"Nasdaq",coinbase:"Coinbase",kraken:"Kraken"};
+async function loadResearch(item){
+  const key=item.k+":"+item.t, st=RS[key]=RS[key]||{};
+  if(st.busy||(st.data&&Date.now()-st.at<60000)) return;
+  st.busy=true; st.error=null;
+  const r=await api(`/chart?s=${encodeURIComponent(item.t)}&r=5y&k=${item.k}`);
+  st.busy=false;
+  try{ if(!r.ok||!r.json) throw 0; const d=normChart(r.source, r.json); if(d.rows.length<2) throw 0; st.data=d; st.at=Date.now(); }
+  catch(e){ st.error=r.status===502||r.ok?"none":"down"; }
+  if(detail&&detail.kind==="research"&&detail.item.t===item.t&&detail.item.k===item.k){ const el=$("#rsprice"); if(el) el.innerHTML=priceBlock(item); }
+}
+function pxFmt(v){ return v==null?"—":"$"+(v>=1000?v.toLocaleString(undefined,{maximumFractionDigits:0}):v>=1?v.toFixed(2):v.toPrecision(4)); }
+function priceBlock(item){
+  const st=RS[item.k+":"+item.t]||{};
+  if(st.data){ const rows=st.data.rows, last=rows[rows.length-1], prev=rows[rows.length-2], chg=last.c/prev.c-1, yr=rows.slice(-252);
+    return `<div class="row" style="align-items:flex-end"><div style="flex:1"><div class="px">${pxFmt(last.c)}</div><div class="num" style="font-size:12.5px;color:${chg>=0?"var(--up)":"var(--down)"}">${fmt.pct(chg,2)} <span style="color:var(--ink3)">${item.k==="crypto"?"today so far (UTC)":"on "+fmt.date(last.d)}</span></div></div><div class="sub" style="text-align:right">1 year<div class="num" style="font-size:14px;color:${yr[yr.length-1].c>=yr[0].c?"var(--up)":"var(--down)"}">${fmt.pct(yr[yr.length-1].c/yr[0].c-1,1)}</div></div></div>
+      ${spark(yr.map(x=>[x.d,x.c]))}<div class="sub" style="margin-top:6px">Daily closes, last 12 months · ${rows.length.toLocaleString()} days loaded · source: ${esc(SRC_TXT[st.data.source]||st.data.source)}${item.k==="crypto"?"":" (delayed)"}</div>`; }
+  if(st.error==="none") return `<div class="fail"><b>No price data for ${esc(item.t)}.</b> None of the price sources know this symbol. It may be delisted, foreign-listed or too new.</div>`;
+  if(st.error) return `<div class="fail"><b>Couldn't load prices.</b> The price sources didn't answer. The rest of the app is unaffected. <u onclick="RS['${esc(item.k+":"+item.t)}']={};$('#rsprice').innerHTML=priceBlock(detail.item);loadResearch(detail.item)">Try again</u></div>`;
+  return `<div class="skel" style="width:45%;height:30px"></div><div class="skel" style="height:44px"></div><div class="skel" style="width:60%"></div>`;
+}
+function researchView(item){
+  const co=item.k!=="crypto"&&D.companies[item.t], sig=item.k==="crypto"?"":signalFor(item.t);
+  setTimeout(()=>loadResearch(item),0);
+  return `<div class="detail"><button class="back" onclick="detail=null;render()">‹ Research</button>
+    <div class="hd" style="margin-bottom:10px"><div style="flex:1;min-width:0"><div class="row" style="gap:8px;flex-wrap:wrap"><span class="tk">${esc(item.t)}</span><span class="ty ${item.k}">${TYPE_TXT[item.k]}${item.x?" · "+esc(item.x):""}</span></div><div class="nm">${esc(item.n)}</div></div></div>
+    <div class="card" id="rsprice">${priceBlock(item)}</div>
+    ${sig?`<div class="card tap" ${co?`data-co="${esc(item.t)}"`:""}><span class="dot"></span><b>${esc(sig)}</b>${co?`<div class="more">Open Insider's page for ${esc(item.t)} ›</div>`:""}</div>`:""}
+    <div class="card hint" style="font-size:13px;color:var(--ink2)"><b style="color:var(--ink)">The full breakdown is being built.</b> Next: the interactive chart with 20/50/200-day averages, what the chart shows in plain English, news and SEC events, and significant purchases.</div>
+    <div class="disc">Information, not advice. Prices are delayed and come from public sources; check a second source before relying on any number.</div></div>`;
+}
 function activity(){
   const b=D.buys.slice(0,150);
   return `${b.length?b.map(x=>x.plain?`<div class="card tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}" style="padding:11px 13px;margin-bottom:8px"><div class="row" style="gap:8px"><span class="tk" style="font-size:14px">${esc(x.company.ticker||x.company.name)}</span><span style="flex:1"></span><span class="num" style="color:var(--ink3);font-size:11.5px">${fmt.date(x.trade_date)}</span></div><div style="font-size:13.5px;line-height:1.5;margin-top:5px">${esc(x.plain)}</div><div class="sub" style="margin-top:6px">${esc(x.owner.name)} · ${fmt.lag(x.trade_date,x.filed)}</div></div>`:`<div class="buy tap" data-co="${esc(x.company.ticker||"cik"+x.company.cik)}"><div><span class="tk">${esc(x.company.ticker||x.company.name)}</span> <span class="who">${esc(x.owner.name)} · ${esc(x.owner.title||roleOf(x.owner))}${x.plan_10b5_1?" · 10b5-1 plan":""}${x.direct===false?" · indirect":""}</span></div><div class="amt">${fmt.money(x.value)}</div><div class="who">${fmt.int(x.shares)} sh @ ${fmt.px(x.price)} → owns ${fmt.int(x.owned_after)}</div><div class="d">${fmt.date(x.trade_date)}<div class="sub">${fmt.lag(x.trade_date,x.filed)}</div></div></div>`).join(""):`<div class="empty">No buys read yet.</div>`}`;
@@ -422,13 +592,15 @@ function detailView(a, isCompany){
 function render(){
   document.querySelectorAll("nav.tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===tab));
   let html;
-  if(detail){ html = detail.kind==="alert" ? detailView(D.alerts.find(a=>a.id===detail.id)||{}) : detailView(D.companies[detail.id]||{}, true); }
+  if(detail){ html = detail.kind==="research" ? researchView(detail.item) : detail.kind==="alert" ? detailView(D.alerts.find(a=>a.id===detail.id)||{}) : detailView(D.companies[detail.id]||{}, true); }
   else html = {home,insiders,stakes,watch,browse,settings}[tab]();
   $("#main").innerHTML = html; window.scrollTo(0,0); bind();
 }
 function bind(){
   document.querySelectorAll("[data-alert]").forEach(el=>el.onclick=()=>{detail={kind:"alert",id:el.dataset.alert};render();});
   document.querySelectorAll("[data-co]").forEach(el=>el.onclick=()=>{ if(D.companies[el.dataset.co]){detail={kind:"company",id:el.dataset.co};render();} });
+  document.querySelectorAll("[data-rs]").forEach(el=>el.onclick=()=>{ const r=(D._results||[])[+el.dataset.rs]; if(r) openResearch(r); });
+  document.querySelectorAll("[data-chip]").forEach(el=>el.onclick=()=>{ try{ openResearch(JSON.parse(el.dataset.chip)); }catch(e){} });
 }
 function go(t){ tab=t; detail=null; render(); }
 document.querySelectorAll("nav.tabs button").forEach(b=>b.onclick=()=>go(b.dataset.tab));
