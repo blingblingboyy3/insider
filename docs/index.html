@@ -28,7 +28,6 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--sa
 button{font-family:inherit;color:inherit}
 a{color:var(--blue);text-decoration:none}
 .num{font-family:var(--sans);font-variant-numeric:tabular-nums}
-.serif{font-family:var(--serif);font-variant-numeric:lining-nums tabular-nums;letter-spacing:-.01em}
 .up{color:var(--up)}.down{color:var(--down)}
 header{position:sticky;top:0;z-index:5;background:linear-gradient(var(--bg) 72%,transparent);padding:calc(12px + var(--safe-t)) var(--pad) 10px;display:flex;align-items:center;gap:10px}
 header .mark{width:18px;height:18px;border-radius:50%;background:var(--ink);font-size:0}
@@ -198,7 +197,6 @@ td.note{font-size:12px;color:var(--ink3);padding-top:0;line-height:1.4}
 .range{min-width:46px;min-height:44px;border-radius:10px;background:none;border:0;font:600 14px var(--sans);color:var(--ink2)}
 .range.on{background:var(--bg2);color:var(--tone,var(--ink))}.range:disabled{opacity:.3}
 #ptr{position:fixed;left:0;right:0;top:calc(54px + var(--safe-t));z-index:4;text-align:center;font-size:13px;color:var(--ink3);height:0;overflow:hidden;line-height:44px;pointer-events:none}
-.themes{display:flex;gap:4px}
 @media (prefers-reduced-motion:reduce){.page,.sheet .box{transition:none}.sheet,.sheet .box,main.fade,.skel,#ppw.load{animation:none}}
 </style>
 </head>
@@ -352,13 +350,6 @@ function headline(a){
   const who = a.n_insiders===1 ? `The <b>${esc(hb[0]?.role||"insider")}</b>` : a.n_insiders ? `<b>${a.n_insiders} insiders</b> (${roles.slice(0,3).join(" + ")}${roles.length>3?" + more":""})` : `<b>A large holder</b>`;
   const placed=(a.buyers||[]).length&&(a.buyers||[]).every(b=>b.placement);
   return `${who} bought <b class="num">${fmt.money(a.total_value)}</b> of ${esc(a.name)} ${placed?"directly from the company in a financing":"on the open market"}${span}${a.avg_price?`, at about <span class="num">${fmt.px(a.avg_price)}</span>`:""}.`;
-}
-function lagLine(a){
-  let t=null,f=null;
-  if(isOpt(a)&&a.trade){ t=a.trade.trade_date; f=a.trade.filed; }
-  else { const ts=(a.buyers||[]).flatMap(b=>b.trades||[]).filter(x=>x.filed).sort((x,y)=>y.date.localeCompare(x.date)); if(ts[0]){ t=ts[0].date; f=ts[0].filed; } }
-  if(!t||!f) return "";
-  return `<div class="sub" style="margin:4px 0 2px">Traded ${fmt.date(t)} · ${fmt.lag(t,f)}</div>`;
 }
 const vsSpy = s => s.median_vs_spy!=null ? s.median_vs_spy : s.avg_vs_spy;   // the middle alert, so one runaway stock cannot speak for all
 function revisedNote(a){ const r=a.revised; if(!r) return "";

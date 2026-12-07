@@ -2,7 +2,7 @@
 in the same filings (options, grants, sales), and their own track record at this company."""
 from datetime import date, timedelta
 
-from edgar import describe, is_open_market_buy, is_open_market_sale, insider_history, role_of
+from edgar import describe, is_open_market_sale, insider_history, role_of
 
 PERSON_WINDOW = 30
 
