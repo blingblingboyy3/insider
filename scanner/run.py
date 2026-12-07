@@ -376,6 +376,14 @@ def main():
     new_bets = []
     for e in new_events + new_buys:
         tick = (e["company"].get("ticker") or "").upper()
+        if edgar.is_open_market_sale(e) and e["value"] >= 25_000_000 and tick and not args.no_market:
+            # a very large sale: make sure the filing's price fits the stock before it is listed as "$3B sold"
+            try:
+                yr = [c for _, c in market.price_history(tick)]
+                if yr and edgar.price_check(e["price"], e["value"], {"low_52w": min(yr), "high_52w": max(yr)}) == "typo":
+                    e["suspect"] = True
+            except Exception:  # noqa: BLE001
+                pass
         ex = explain.explain(e)
         if ex["bet"] and e.get("derivative") and e["value"] >= BET_ALERT:
             new_bets.append(dict(compact(e)))
